@@ -39,6 +39,9 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if record && os.Geteuid() == 0 {
+				return fmt.Errorf("record must run as the invoking user so VHS can start its browser; use clablings record without --sudo")
+			}
 			resolved, err := resolveRoot(root)
 			if err != nil {
 				return err
@@ -86,7 +89,7 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 					}
 				}
 				tape := filepath.Join(filepath.Dir(output), ".clablings-demo.tape")
-				command := demo.ShellQuote(exe) + " demo --root " + demo.ShellQuote(resolved) +
+				command := demo.ShellQuote(exe) + " --sudo demo --root " + demo.ShellQuote(resolved) +
 					" --demo " + demo.ShellQuote(demoFile) + " --tui-bin " + demo.ShellQuote(bin)
 				if err := demo.WriteTape(tape, output, command, plan); err != nil {
 					return err
