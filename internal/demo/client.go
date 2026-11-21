@@ -79,6 +79,8 @@ func (c *Client) WaitEvent(want string, timeout time.Duration) error {
 }
 
 func (c *Client) Command(req Request) error {
+	_ = c.conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	defer c.conn.SetReadDeadline(time.Time{})
 	if err := c.enc.Encode(req); err != nil {
 		return err
 	}

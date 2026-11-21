@@ -93,6 +93,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	id++
 	if err := client.Command(Request{Version: 1, ID: fmt.Sprintf("%d", id), Command: "quit"}); err != nil {
 		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return fmt.Errorf("quit clab-tui: %w", err)
 	}
 	return cmd.Wait()
 }

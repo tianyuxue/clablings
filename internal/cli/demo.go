@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strings"
 
@@ -62,12 +63,9 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("load demo %s: %w", demoFile, err)
 			}
-			bin := tuiBin
-			if bin == "" {
-				bin, err = exec.LookPath("clab-tui")
-				if err != nil {
-					return fmt.Errorf("clab-tui not found in PATH: %w", err)
-				}
+			bin, err := resolveTUI(tuiBin)
+			if err != nil {
+				return err
 			}
 			if record {
 				vhs, err := exec.LookPath("vhs")
@@ -113,4 +111,32 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 		cmd.Flags().StringVar(&output, "output", "", "output GIF path (default: exercise/demo.gif)")
 	}
 	return cmd
+}
+
+func resolveTUI(explicit string) (string, error) {
+	if explicit != "" {
+		abs, err := filepath.Abs(explicit)
+		if err != nil {
+			return "", err
+		}
+		return abs, nil
+	}
+	if configured := os.Getenv("CLAB_TUI_BIN"); configured != "" {
+		return resolveTUI(configured)
+	}
+	if bin, err := exec.LookPath("clab-tui"); err == nil {
+		return bin, nil
+	}
+	candidates := []string{"/usr/local/bin/clab-tui", "/usr/bin/clab-tui"}
+	if sudoUser := os.Getenv("SUDO_USER"); sudoUser != "" {
+		if u, err := user.Lookup(sudoUser); err == nil {
+			candidates = append(candidates, filepath.Join(u.HomeDir, ".local", "bin", "clab-tui"))
+		}
+	}
+	for _, candidate := range candidates {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("clab-tui not found; set --tui-bin or CLAB_TUI_BIN")
 }
