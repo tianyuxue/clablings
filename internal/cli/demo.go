@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -96,9 +97,11 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 				vhsCmd := exec.CommandContext(cmd.Context(), vhs, filepath.Base(tape))
 				vhsCmd.Dir = filepath.Dir(tape)
 				vhsCmd.Stdin = cmd.InOrStdin()
-				vhsCmd.Stdout = cmd.OutOrStdout()
-				vhsCmd.Stderr = cmd.ErrOrStderr()
-				return vhsCmd.Run()
+				outputBytes, err := vhsCmd.CombinedOutput()
+				if err != nil {
+					return fmt.Errorf("vhs: %w: %s", err, strings.TrimSpace(string(outputBytes)))
+				}
+				return nil
 			}
 			return (&demo.Runner{TUIPath: bin, Topo: topo, Plan: plan}).Run(context.Background())
 		},
