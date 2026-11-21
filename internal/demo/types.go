@@ -28,3 +28,11 @@ func (s Scene) HoldDuration() time.Duration {
 	d, _ := time.ParseDuration(s.Hold)
 	return d
 }
+
+func (p Plan) Duration() time.Duration {
+	var total time.Duration
+	for _, scene := range p.Scenes {
+		total += scene.HoldDuration()
+	}
+	return total
+}

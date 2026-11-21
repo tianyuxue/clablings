@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 
@@ -14,10 +15,25 @@ import (
 )
 
 func newDemoCmd() *cobra.Command {
+	return newDemoLikeCmd(false)
+}
+
+func newRecordCmd() *cobra.Command {
+	return newDemoLikeCmd(true)
+}
+
+func newDemoLikeCmd(record bool) *cobra.Command {
 	var root, demoFile, tuiBin string
+	var output string
+	use := "demo"
+	short := "Run a linear exercise demonstration"
+	if record {
+		use = "record"
+		short = "Record a linear exercise demonstration with VHS"
+	}
 	cmd := &cobra.Command{
-		Use:          "demo <exercise-id>",
-		Short:        "Run a linear exercise demonstration",
+		Use:          use + " <exercise-id>",
+		Short:        short,
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -52,11 +68,46 @@ func newDemoCmd() *cobra.Command {
 					return fmt.Errorf("clab-tui not found in PATH: %w", err)
 				}
 			}
+			if record {
+				vhs, err := exec.LookPath("vhs")
+				if err != nil {
+					return fmt.Errorf("vhs not found in PATH: %w", err)
+				}
+				exe, err := os.Executable()
+				if err != nil {
+					return err
+				}
+				if output == "" {
+					output = filepath.Join(filepath.Dir(demoFile), "demo.gif")
+				}
+				if !filepath.IsAbs(output) {
+					output, err = filepath.Abs(output)
+					if err != nil {
+						return err
+					}
+				}
+				tape := filepath.Join(filepath.Dir(output), ".clablings-demo.tape")
+				command := demo.ShellQuote(exe) + " demo --root " + demo.ShellQuote(resolved) +
+					" --demo " + demo.ShellQuote(demoFile) + " --tui-bin " + demo.ShellQuote(bin)
+				if err := demo.WriteTape(tape, output, command, plan); err != nil {
+					return err
+				}
+				defer os.Remove(tape)
+				vhsCmd := exec.CommandContext(cmd.Context(), vhs, filepath.Base(tape))
+				vhsCmd.Dir = filepath.Dir(tape)
+				vhsCmd.Stdin = cmd.InOrStdin()
+				vhsCmd.Stdout = cmd.OutOrStdout()
+				vhsCmd.Stderr = cmd.ErrOrStderr()
+				return vhsCmd.Run()
+			}
 			return (&demo.Runner{TUIPath: bin, Topo: topo, Plan: plan}).Run(context.Background())
 		},
 	}
 	cmd.Flags().StringVar(&root, "root", "", "library root (default: search upward for clablings.yaml)")
 	cmd.Flags().StringVar(&demoFile, "demo", "", "demo YAML path (default: exercise/demo.yaml)")
 	cmd.Flags().StringVar(&tuiBin, "tui-bin", "", "clab-tui executable path (default: resolve from PATH)")
+	if record {
+		cmd.Flags().StringVar(&output, "output", "", "output GIF path (default: exercise/demo.gif)")
+	}
 	return cmd
 }

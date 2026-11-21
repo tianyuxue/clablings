@@ -380,8 +380,7 @@ wait condition
 
 ```text
 终端输入 → clab-tui PTY
-Demo Runner → Unix socket → clab-tui controller
-clab-tui → Unix socket → Demo Runner events
+clab-tui listener → Unix socket → clablings controller/client
 ```
 
 不把 stdin/stdout 作为正式控制接口，因为：
@@ -394,9 +393,10 @@ clab-tui → Unix socket → Demo Runner events
 stdin/stdout JSONL 可以作为后续测试或诊断模式，但不是第一阶段的公共
 协议。第一阶段不监听 TCP。
 
-### 7.2 Socket 生命周期
+### 7.2 Socket 权限与生命周期
 
-推荐由 `clablings` 创建临时运行目录并传入 socket 路径：
+clab-tui 创建并监听 socket，clablings 作为 client 连接。正式入口默认使用
+`clablings --sudo demo/record`，所以父子进程使用相同的有效用户身份。
 
 ```bash
 clab-tui --demo --control-socket /run/user/1000/clab-tui/demo.sock
@@ -407,7 +407,7 @@ clab-tui --demo --control-socket /run/user/1000/clab-tui/demo.sock
 1. socket 文件权限为 `0600`；
 2. socket 只在 `--demo` 或明确的 `--control-socket` 模式创建；
 3. clab-tui 启动后发送 `hello` 事件；
-4. Demo Runner 完成握手后才能执行命令；
+4. clablings 完成握手后才能执行命令；
 5. TUI 退出时删除 socket；
 6. Runner 断开时，clab-tui 进入安全状态，不自动执行剩余动作；
 7. 每个 Demo 使用独立 socket，不能复用旧 socket 文件。
@@ -717,7 +717,7 @@ Actual: 0 packets after 20s
 
 使用一个小型 Linux topology 验证：
 
-1. `clablings demo --no-record` 能完成；
+1. `clablings demo` 能完成；
 2. Scene 能选择真实节点；
 3. Session 命令能产生预期输出；
 4. Capture 事件和 packet wait 能完成；
@@ -737,32 +737,17 @@ Actual: 0 packets after 20s
 
 ## 15. 分阶段实施
 
-### Phase 1：内容和编排基础
+### Phase 1：线性 Demo/VHS 闭环
 
 - 增加 `demo.yaml` schema；
-- `clablings demo --no-record`；
+- `clablings demo` 和 `clablings record`；
 - 复用现有 exercise lifecycle；
 - 实现 scene、语义动作和 hold；
-- 使用 clab-tui 现有启动能力。
-
-### Phase 2：clab-tui Demo API
-
-- 语义选择；
-- 语义菜单动作；
 - JSONL/Unix socket 控制；
-- 状态事件；
-- 可见输入；
-- Demo overlay。
+- VHS tape 编译和原始视频生成；
+- 基础字幕时间线。
 
-### Phase 3：VHS 和字幕
-
-- Demo → VHS tape 编译；
-- Scene timeline；
-- SRT/ASS 生成；
-- FFmpeg 合成；
-- 中文旁白支持。
-
-### Phase 4：复杂实验支持
+### Phase 2：复杂实验支持
 
 - PTY backend；
 - 真实事件驱动等待；
@@ -776,15 +761,11 @@ Actual: 0 packets after 20s
 以下问题需要在实现前确定：
 
 1. `demo.yaml` 放在 exercise 目录，还是允许 chapter 级共享 demo？
-2. `clablings demo` 默认保留 lab，还是默认 destroy？
-3. 第一阶段是否只实现 VHS backend？
-4. clab-tui 控制协议采用 Unix socket + JSONL；stdin/stdout 仅作为后续测试/诊断选项。
-5. Demo overlay 是否默认启用？
-6. 字幕和旁白是否允许作为 exercise 内容提交到仓库？
-7. 是否需要 `--no-record` 作为学习者本地的主要使用模式？
-8. Scene 失败时是否允许学习者跳过，而录制模式必须停止？
-9. 是否允许 demo 复用 exercise 的 `reload`，还是必须单独声明演示前置状态？
-10. 录制生成的 MP4/GIF 是否进入仓库，还是只提交 `demo.yaml` 和媒体源文件？
+2. Demo overlay 是否默认启用？
+3. 字幕和旁白是否允许作为 exercise 内容提交到仓库？
+4. Scene 失败时是否允许学习者跳过，而录制模式必须停止？
+5. 是否允许 demo 复用 exercise 的 `reload`，还是必须单独声明演示前置状态？
+6. 录制生成的 MP4/GIF 是否进入仓库，还是只提交 `demo.yaml` 和媒体源文件？
 
 ## 17. 结论
 
@@ -800,4 +781,5 @@ clab-tui：可控、可观察的教学界面
 媒体工具链：字幕、旁白和视频
 ```
 
-第一阶段应优先实现 `clablings demo --no-record` 和最小 `demo.yaml`，先证明真实 exercise 可以被按 Scene 稳定演示，再接入 VHS 和媒体生成。
+第一阶段先实现 `clablings demo`、`clablings record` 和最小 `demo.yaml` 的线性
+闭环；运行时事件分支、PTY backend、旁白和复杂恢复留到后续阶段。
