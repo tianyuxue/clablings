@@ -26,16 +26,8 @@ func Load(path string) (Plan, error) {
 	if err := yaml.Unmarshal(data, &plan); err != nil {
 		return Plan{}, err
 	}
-	if plan.Version != 1 {
-		return Plan{}, fmt.Errorf("unsupported demo version %d", plan.Version)
-	}
-	if len(plan.Scenes) == 0 {
-		return Plan{}, fmt.Errorf("demo has no scenes")
-	}
-	for _, scene := range plan.Scenes {
-		if scene.ID == "" {
-			return Plan{}, fmt.Errorf("demo scene has empty id")
-		}
+	if err := Validate(plan); err != nil {
+		return Plan{}, err
 	}
 	return plan, nil
 }
