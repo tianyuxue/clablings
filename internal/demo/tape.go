@@ -13,15 +13,16 @@ func WriteTape(path, output, command string, plan Plan) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	wait := plan.Duration() + 6*time.Second
-	data := fmt.Sprintf(`Output %s
+	wait := MaxTapeDuration(plan)
+	data := fmt.Sprintf(`Output "%s"
 
 Set Shell "bash"
 Set FontFamily "DejaVu Sans Mono"
-Set FontSize 14
-Set Width 1200
-Set Height 800
+Set FontSize 16
+Set Width 1440
+Set Height 900
 Set Padding 18
+Set Framerate 25
 Set WindowBar Colorful
 Set TypingSpeed 15ms
 

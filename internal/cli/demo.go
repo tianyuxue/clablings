@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -29,8 +30,8 @@ func newRecordCmd() *cobra.Command {
 }
 
 func newDemoLikeCmd(record bool) *cobra.Command {
-	var root, demoFile, tuiBin, output string
-	var destroy, prepareOnly, noPrepare bool
+	var root, demoFile, tuiBin, outputDir, timelinePath string
+	var destroy, burn, prepareOnly, noPrepare, destroyOnly bool
 	use := "demo"
 	short := "Run the current exercise demonstration"
 	if record {
@@ -46,8 +47,15 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 			if record && os.Geteuid() == 0 {
 				return fmt.Errorf("record must run as the invoking user so VHS can start its browser; use clablings record without --sudo")
 			}
-			if record && (prepareOnly || noPrepare) {
-				return fmt.Errorf("--prepare-only and --no-prepare are only valid for demo")
+			if record && (prepareOnly || noPrepare || destroyOnly) {
+				return fmt.Errorf("--prepare-only, --no-prepare and --destroy-only are only valid for demo")
+			}
+			if record && os.Getenv("CLABLINGS_INSTANCE") == "" {
+				// Recording resets and destroys the lab; never touch the
+				// learner's instance.
+				if err := os.Setenv("CLABLINGS_INSTANCE", "video"); err != nil {
+					return err
+				}
 			}
 			resolved, err := resolveRoot(root)
 			if err != nil {
@@ -61,6 +69,9 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if destroyOnly {
+				return runDestroy(cmd, resolved, ex)
+			}
 			if demoFile == "" {
 				demoFile = filepath.Join(ex.Dir, "demo.yaml")
 			}
@@ -73,9 +84,9 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 				return err
 			}
 			if record {
-				return runRecord(cmd, resolved, ex, plan, demoFile, bin, output, destroy)
+				return runRecord(cmd, resolved, ex, plan, demoFile, bin, outputDir, burn, destroy)
 			}
-			return runDemo(cmd, resolved, ex, plan, bin, destroy, prepareOnly, noPrepare)
+			return runDemo(cmd, resolved, ex, plan, bin, destroy, prepareOnly, noPrepare, timelinePath)
 		},
 	}
 	cmd.Flags().StringVar(&root, "root", "", "library root (default: search upward for clablings.yaml)")
@@ -84,8 +95,11 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 	cmd.Flags().BoolVar(&destroy, "destroy", false, "destroy the lab after a successful demo")
 	cmd.Flags().BoolVar(&prepareOnly, "prepare-only", false, "deploy and reset the exercise, then exit")
 	cmd.Flags().BoolVar(&noPrepare, "no-prepare", false, "skip deploy and reset; use an already prepared lab")
+	cmd.Flags().BoolVar(&destroyOnly, "destroy-only", false, "destroy the exercise lab and exit")
+	cmd.Flags().StringVar(&timelinePath, "timeline", "", "write demo scene timing to this path")
 	if record {
-		cmd.Flags().StringVar(&output, "output", "", "output GIF path (default: exercise/demo.gif)")
+		cmd.Flags().StringVar(&outputDir, "output-dir", "", "video directory (default: sibling vhs-video/<chapter>/<exercise>)")
+		cmd.Flags().BoolVar(&burn, "burn", false, "also render a burned-in subtitle MP4")
 	}
 	return cmd
 }
@@ -93,7 +107,7 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 // runDemo deploys the exercise chapter, arms the exercise's initial state, and
 // runs the scenes against a clab-tui child process. The lab is kept unless
 // --destroy is given and the demo succeeds.
-func runDemo(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Plan, tuiBin string, destroy, prepareOnly, noPrepare bool) error {
+func runDemo(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Plan, tuiBin string, destroy, prepareOnly, noPrepare bool, timelinePath string) error {
 	ctx := cmd.Context()
 	_, lifecycle, res, err := demoDeps(root)
 	if err != nil {
@@ -118,7 +132,7 @@ func runDemo(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Pl
 	if err != nil {
 		return err
 	}
-	if err := (&demo.Runner{TUIPath: tuiBin, Topo: topo, Plan: plan}).Run(ctx); err != nil {
+	if err := (&demo.Runner{TUIPath: tuiBin, Topo: topo, Plan: plan, TimelinePath: timelinePath}).Run(ctx); err != nil {
 		return err
 	}
 	if destroy {
@@ -127,7 +141,18 @@ func runDemo(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Pl
 	return nil
 }
 
-func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Plan, demoFile, tuiBin, output string, destroy bool) error {
+func runDestroy(cmd *cobra.Command, root string, ex *content.Exercise) error {
+	_, lifecycle, _, err := demoDeps(root)
+	if err != nil {
+		return err
+	}
+	if ex.ChapterRef == nil {
+		return fmt.Errorf("exercise %s has no chapter", ex.FullID())
+	}
+	return lifecycle.Destroy(cmd.Context(), ex.ChapterRef)
+}
+
+func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Plan, demoFile, tuiBin, outputDir string, burn, destroy bool) error {
 	vhs, err := exec.LookPath("vhs")
 	if err != nil {
 		return fmt.Errorf("vhs not found in PATH: %w", err)
@@ -136,45 +161,141 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	if err != nil {
 		return err
 	}
-	if output == "" {
-		output = filepath.Join(filepath.Dir(demoFile), "demo.gif")
-	}
-	output, err = filepath.Abs(output)
+	dir, err := demo.ResolveVideoDir(outputDir, ex.Dir)
 	if err != nil {
 		return err
 	}
-	demoFile, err = filepath.Abs(demoFile)
-	if err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	root, err = filepath.Abs(root)
-	if err != nil {
-		return err
-	}
-	// Prepare outside the recording so deployment and reset output never land
-	// in the video; the tape then runs the demo with --no-prepare.
+	base := ex.ID
+	raw := filepath.Join(dir, base+".raw.mp4")
+	final := filepath.Join(dir, base+".mp4")
+	srtPath := filepath.Join(dir, base+".zh.srt")
+	timelinePath := filepath.Join(dir, base+".timeline.json")
+	tape := filepath.Join(dir, "."+base+".tape")
+
+	// Prepare outside the recording so deploy and reset never reach the video.
 	prepare := exec.CommandContext(cmd.Context(), exe,
 		"--sudo", "demo", "--prepare-only",
 		"--root", root, "--demo", demoFile, "--tui-bin", tuiBin, ex.FullID())
 	prepare.Stdout = cmd.OutOrStdout()
 	prepare.Stderr = cmd.ErrOrStderr()
+	prepare.Env = os.Environ()
 	if err := prepare.Run(); err != nil {
 		return fmt.Errorf("prepare lab: %w", err)
 	}
-	tape := filepath.Join(filepath.Dir(output), ".clablings-demo.tape")
-	command := recordCommand(exe, root, ex.FullID(), demoFile, tuiBin, destroy, true)
-	if err := demo.WriteTape(tape, output, command, plan); err != nil {
+
+	timelineTmp := filepath.Join(os.TempDir(), fmt.Sprintf("clablings-%d.timeline.json", time.Now().UnixNano()))
+	command := recordCommand(exe, root, ex.FullID(), demoFile, tuiBin, timelineTmp, false, true)
+	if err := demo.WriteTape(tape, raw, command, plan); err != nil {
 		return err
 	}
 	defer os.Remove(tape)
+
 	vhsCmd := exec.CommandContext(cmd.Context(), vhs, filepath.Base(tape))
 	vhsCmd.Dir = filepath.Dir(tape)
 	vhsCmd.Stdin = cmd.InOrStdin()
+	vhsCmd.Env = append(os.Environ(), "CLABLINGS_DEMO_TIMELINE="+timelineTmp)
+	t0 := time.Now()
 	outputBytes, err := vhsCmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("vhs: %w: %s", err, strings.TrimSpace(string(outputBytes)))
 	}
+
+	timeline, err := demo.LoadTimeline(timelineTmp)
+	if err != nil {
+		return fmt.Errorf("read demo timeline: %w", err)
+	}
+	_ = os.Remove(timelineTmp)
+	if err := demo.SaveTimeline(timelinePath, timeline); err != nil {
+		return fmt.Errorf("save timeline: %w", err)
+	}
+	start, end, crop, err := demo.VideoWindow(timeline, t0, 400*time.Millisecond)
+	if err != nil {
+		return err
+	}
+	if err := demo.EncodeSegment(raw, final, start, end); err != nil {
+		return err
+	}
+	srt := demo.BuildSRT(plan, timeline, crop)
+	if err := os.WriteFile(srtPath, []byte(srt), 0o644); err != nil {
+		return err
+	}
+	if burn {
+		if err := demo.BurnSubtitles(final, srtPath, filepath.Join(dir, base+"-zh.mp4")); err != nil {
+			return err
+		}
+	}
+	if destroy {
+		destroyCmd := exec.CommandContext(cmd.Context(), exe,
+			"--sudo", "demo", "--destroy-only", "--root", root, ex.FullID())
+		destroyCmd.Stdout = cmd.OutOrStdout()
+		destroyCmd.Stderr = cmd.ErrOrStderr()
+		destroyCmd.Env = os.Environ()
+		if err := destroyCmd.Run(); err != nil {
+			return fmt.Errorf("destroy lab: %w", err)
+		}
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "video: %s\nsubtitle: %s\n", final, srtPath)
+	fmt.Fprintf(cmd.OutOrStdout(), "re-render: clablings render %s --burn\n", ex.FullID())
 	return nil
+}
+
+func newRenderCmd() *cobra.Command {
+	var root, outputDir string
+	var burn bool
+	cmd := &cobra.Command{
+		Use:          "render [exercise-id]",
+		Short:        "Regenerate subtitles or a burned-in video without re-recording",
+		Args:         cobra.MaximumNArgs(1),
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			resolved, err := resolveRoot(root)
+			if err != nil {
+				return err
+			}
+			lib, err := content.Load(resolved)
+			if err != nil {
+				return err
+			}
+			ex, err := resolveDemoExercise(lib, resolved, args)
+			if err != nil {
+				return err
+			}
+			dir, err := demo.ResolveVideoDir(outputDir, ex.Dir)
+			if err != nil {
+				return err
+			}
+			plan, err := demo.Load(filepath.Join(ex.Dir, "demo.yaml"))
+			if err != nil {
+				return err
+			}
+			timeline, err := demo.LoadTimeline(filepath.Join(dir, ex.ID+".timeline.json"))
+			if err != nil {
+				return fmt.Errorf("load timeline: %w", err)
+			}
+			srtPath := filepath.Join(dir, ex.ID+".zh.srt")
+			srt := demo.BuildSRT(plan, timeline, timeline.Ready)
+			if err := os.WriteFile(srtPath, []byte(srt), 0o644); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "subtitle: %s\n", srtPath)
+			if burn {
+				raw := filepath.Join(dir, ex.ID+".mp4")
+				out := filepath.Join(dir, ex.ID+"-zh.mp4")
+				if err := demo.BurnSubtitles(raw, srtPath, out); err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "video: %s\n", out)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&root, "root", "", "library root (default: search upward for clablings.yaml)")
+	cmd.Flags().StringVar(&outputDir, "output-dir", "", "video directory (default: sibling vhs-video/<chapter>/<exercise>)")
+	cmd.Flags().BoolVar(&burn, "burn", false, "render a burned-in subtitle MP4")
+	return cmd
 }
 
 // demoDeps builds the engine, lifecycle, and resetter shared with watch.
@@ -246,9 +367,12 @@ func exerciseAt(lib *content.Library, dir string) *content.Exercise {
 	}
 }
 
-func recordCommand(exe, root, exerciseID, demoFile, tuiBin string, destroy, noPrepare bool) string {
+func recordCommand(exe, root, exerciseID, demoFile, tuiBin, timelinePath string, destroy, noPrepare bool) string {
 	command := demo.ShellQuote(exe) + " --sudo demo --root " + demo.ShellQuote(root) +
 		" --demo " + demo.ShellQuote(demoFile) + " --tui-bin " + demo.ShellQuote(tuiBin)
+	if timelinePath != "" {
+		command += " --timeline " + demo.ShellQuote(timelinePath)
+	}
 	if noPrepare {
 		command += " --no-prepare"
 	}

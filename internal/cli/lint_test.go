@@ -244,3 +244,21 @@ func TestLintWaitZeroAllowed(t *testing.T) {
 		t.Fatalf("out = %q", out.String())
 	}
 }
+
+func TestLintRejectsBadDemo(t *testing.T) {
+	root := writeLintLibrary(t, "n1")
+	path := filepath.Join(root, "chapters/c1/exercises/e1/demo.yaml")
+	if err := os.WriteFile(path, []byte("version: 1\nscenes:\n  - id: a\n    caption: 题目\n    hold: 2s\n    steps:\n      - command: explode\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := newLintCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--root", root})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("expected lint failure")
+	}
+	if !strings.Contains(out.String(), "demo.yaml") {
+		t.Fatalf("out = %q", out.String())
+	}
+}

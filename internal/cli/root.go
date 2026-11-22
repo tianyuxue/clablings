@@ -43,6 +43,7 @@ func NewRootCmd() *cobra.Command {
 	cmd.AddCommand(newDebugCmd())
 	cmd.AddCommand(newDemoCmd())
 	cmd.AddCommand(newRecordCmd())
+	cmd.AddCommand(newRenderCmd())
 	cmd.AddCommand(newReadCmd())
 	cmd.AddCommand(newLintCmd())
 	cmd.PersistentFlags().BoolVar(&sudoFlag, "sudo", false, "re-run this command as root via sudo")

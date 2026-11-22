@@ -16,6 +16,7 @@ func TestRecordCommandKeepsExerciseID(t *testing.T) {
 		"01-vlan-trunk/03_native",
 		"/tmp/demo.yaml",
 		"/opt/clab-tui",
+		"/tmp/timeline.json",
 		false,
 		true,
 	)
@@ -43,7 +44,7 @@ func TestRecordCommandKeepsExerciseID(t *testing.T) {
 }
 
 func TestRecordCommandCanDestroy(t *testing.T) {
-	got := recordCommand("/opt/clablings", "/lib", "01-vlan-trunk/01_access", "/tmp/demo.yaml", "/opt/clab-tui", true, false)
+	got := recordCommand("/opt/clablings", "/lib", "01-vlan-trunk/01_access", "/tmp/demo.yaml", "/opt/clab-tui", "/tmp/timeline.json", true, false)
 	if !strings.Contains(got, "--destroy") {
 		t.Fatalf("record command %q missing --destroy", got)
 	}
