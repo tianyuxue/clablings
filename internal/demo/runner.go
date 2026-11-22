@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -24,7 +25,9 @@ func Load(path string) (Plan, error) {
 		return Plan{}, err
 	}
 	var plan Plan
-	if err := yaml.Unmarshal(data, &plan); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&plan); err != nil {
 		return Plan{}, err
 	}
 	if err := Validate(plan); err != nil {
@@ -69,8 +72,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	defer client.Close()
 	if err := client.WaitEvent("topology.ready", 10*time.Second); err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		stopTUI(cmd, client)
 		return fmt.Errorf("wait for topology: %w", err)
 	}
 	timelinePath := r.TimelinePath
@@ -91,8 +93,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		for _, step := range scene.Steps {
 			if step.Command == "wait" {
 				if err := client.WaitScreen(step.Text, step.TimeoutDuration()); err != nil {
-					_ = cmd.Process.Kill()
-					_ = cmd.Wait()
+					stopTUI(cmd, client)
 					return fmt.Errorf("scene %s: %w", scene.ID, err)
 				}
 				continue
@@ -103,8 +104,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				Node: step.Node, Interface: step.Interface, Target: step.Target,
 				Action: step.Action, Tab: step.Tab, Text: step.Text,
 			}); err != nil {
-				_ = cmd.Process.Kill()
-				_ = cmd.Wait()
+				stopTUI(cmd, client)
 				return fmt.Errorf("scene %s step %d: %w", scene.ID, id, err)
 			}
 		}
@@ -113,8 +113,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				_ = cmd.Process.Kill()
-				_ = cmd.Wait()
+				stopTUI(cmd, client)
 				return ctx.Err()
 			case <-timer.C:
 			}
@@ -123,9 +122,33 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	id++
 	if err := client.Command(Request{Version: 1, ID: fmt.Sprintf("%d", id), Command: "quit"}); err != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		stopTUI(cmd, client)
 		return fmt.Errorf("quit clab-tui: %w", err)
 	}
 	return cmd.Wait()
+}
+
+// stopTUI asks the TUI to quit so it can close sessions, then kills it if it
+// does not exit promptly. Error paths use it instead of SIGKILL alone.
+func stopTUI(cmd *exec.Cmd, client *Client) {
+	done := make(chan struct{})
+	go func() {
+		_ = client.Command(Request{Version: 1, ID: "stop", Command: "quit"})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+	}
+	waited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+	case <-time.After(2 * time.Second):
+		_ = cmd.Process.Kill()
+		<-waited
+	}
 }

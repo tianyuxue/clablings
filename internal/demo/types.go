@@ -54,15 +54,15 @@ func (p Plan) Duration() time.Duration {
 }
 
 var allowedCommands = map[string]bool{
-	"select":  true,
-	"open":    true,
-	"choose":  true,
-	"tab":     true,
-	"close":   true,
-	"input":   true,
-	"session": true,
-	"wait":    true,
-	"quit":    true,
+	"select":       true,
+	"open":         true,
+	"choose":       true,
+	"tab":          true,
+	"close":        true,
+	"input":        true,
+	"session":      true,
+	"wait":         true,
+	"clear_screen": true,
 }
 
 // Validate checks that a plan only uses supported commands, has readable
@@ -77,6 +77,9 @@ func Validate(p Plan) error {
 	for _, scene := range p.Scenes {
 		if scene.ID == "" {
 			return fmt.Errorf("demo scene has empty id")
+		}
+		if strings.Contains(scene.Caption, "-->") || strings.Contains(scene.Caption, "\n\n") {
+			return fmt.Errorf("scene %s: caption contains SRT-breaking text", scene.ID)
 		}
 		if scene.Caption != "" {
 			hold := scene.HoldDuration()
