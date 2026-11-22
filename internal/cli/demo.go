@@ -186,7 +186,12 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 		return fmt.Errorf("prepare lab: %w", err)
 	}
 
-	timelineTmp := filepath.Join(os.TempDir(), fmt.Sprintf("clablings-%d.timeline.json", time.Now().UnixNano()))
+	timelineDir, err := os.MkdirTemp("", "clablings-timeline-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(timelineDir)
+	timelineTmp := filepath.Join(timelineDir, "timeline.json")
 	command := recordCommand(exe, root, ex.FullID(), demoFile, tuiBin, timelineTmp, false, true)
 	if err := demo.WriteTape(tape, raw, command, plan); err != nil {
 		return err
@@ -207,7 +212,6 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	if err != nil {
 		return fmt.Errorf("read demo timeline: %w", err)
 	}
-	_ = os.Remove(timelineTmp)
 	if err := demo.SaveTimeline(timelinePath, timeline); err != nil {
 		return fmt.Errorf("save timeline: %w", err)
 	}
