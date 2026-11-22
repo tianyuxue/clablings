@@ -89,6 +89,7 @@ scenes:
 {"version":1,"id":"7","command":"session","node":"h1"}
 {"version":1,"id":"8","command":"input","text":"ping -c 2 -W 1 10.0.10.2\n"}
 {"version":1,"id":"9","command":"screen"}
+{"version":1,"id":"10","command":"clear_screen"}
 ```
 
 - `session` 只聚焦已存在的会话，不隐式创建；会话由 `demo.yaml` 通过
@@ -96,6 +97,8 @@ scenes:
   的菜单操作。目标会话不存在时返回 `not_found`。
 - `input`：直接写当前会话的 stdin，不依赖 TUI 的 insert/normal 模式；`\n` 原样发送。
 - `screen`：返回当前会话可见文本，供 clablings 轮询等待命令结果。
+- `clear_screen`：同步清空当前会话的终端缓冲，不发 shell 命令；demo 在等待
+  新输出前先清屏，避免匹配到上一条命令的旧文字。
 - 事件：`session.opened`、`session.selected`、`session.input`。
 - TUI 退出时显式关闭所有会话，避免遗留 `docker exec` 进程。
 
@@ -156,8 +159,11 @@ ffmpeg 生成无字幕 MP4
 
 ### 6.3 隔离与输出位置
 
-- `record` 使用独立实例（`CLABLINGS_INSTANCE=video`），Deploy/Reset/Destroy
-  只作用于这套实例，不会重置或销毁学习者正在使用的实验。
+- `record` 强制使用独立实例（`CLABLINGS_INSTANCE=video`），忽略调用者环境里
+  的值；Deploy/Reset/Destroy 只作用于这套实例，不会重置或销毁学习者正在使用
+  的实验。
+- 录制时的 reset 使用 `--no-git-reset`，不做 `git checkout`，避免改写
+  `.git/index` 或丢弃学习者的未提交修改。
 - 输出目录优先级：`--output-dir` > `$CLAB_VIDEO_ROOT` > 与 exercise 仓库同级的
   `vhs-video/<chapter>/<exercise>/`。目录自动创建。
 - `record` 默认产出：`<exercise>.mp4`（无字幕原始视频）、`<exercise>.zh.srt`、
@@ -170,7 +176,7 @@ ffmpeg 生成无字幕 MP4
 ### 6.4 成片规格
 
 - 1440x900，字体 16，Framerate 25，与旧版一致；
-- 底部加 120px 黑条容纳字幕，不遮挡 TUI 状态栏；
+- 底部加 160px 黑条容纳两行字幕，不遮挡 TUI 状态栏；
 - 命名：`01_access.mp4`（无字幕）、`01_access.zh.srt`（字幕源）、
   `01_access-zh.mp4`（按需烧录）、`01_access.timeline.json`（重压依据）。
 
