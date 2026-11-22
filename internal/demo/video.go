@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // runFFmpeg is a seam so tests can inspect arguments without running ffmpeg.
@@ -30,6 +31,9 @@ func MaxTapeDuration(p Plan) time.Duration {
 		for _, step := range scene.Steps {
 			if step.Command == "wait" {
 				total += step.TimeoutDuration()
+			}
+			if step.Command == "input" {
+				total += time.Duration(utf8.RuneCountInString(step.Text)) * 40 * time.Millisecond
 			}
 		}
 	}

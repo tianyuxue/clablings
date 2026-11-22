@@ -29,6 +29,9 @@ type Step struct {
 	Tab       int    `yaml:"tab"`
 	Text      string `yaml:"text"`
 	Timeout   string `yaml:"timeout"`
+	// Reveal controls whether input is typed on screen: "instant" or "false"
+	// disables the per-character delay; default is visible typing.
+	Reveal string `yaml:"reveal"`
 }
 
 func (s Scene) HoldDuration() time.Duration {

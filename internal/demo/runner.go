@@ -98,6 +98,16 @@ func (r *Runner) Run(ctx context.Context) error {
 				}
 				continue
 			}
+			if step.Command == "input" {
+				if err := sendInput(func(text string) error {
+					id++
+					return client.Command(Request{Version: 1, ID: fmt.Sprintf("%d", id), Command: "input", Text: text})
+				}, step.Text, inputDelay(step), time.Sleep); err != nil {
+					stopTUI(cmd, client)
+					return fmt.Errorf("scene %s input: %w", scene.ID, err)
+				}
+				continue
+			}
 			id++
 			if err := client.Command(Request{
 				Version: 1, ID: fmt.Sprintf("%d", id), Command: step.Command,
@@ -151,4 +161,29 @@ func stopTUI(cmd *exec.Cmd, client *Client) {
 		_ = cmd.Process.Kill()
 		<-waited
 	}
+}
+
+// inputDelay is the per-character delay for visible command typing. Demo input
+// is typed by default; reveal: instant/false disables it.
+func inputDelay(step Step) time.Duration {
+	switch step.Reveal {
+	case "instant", "false":
+		return 0
+	}
+	return 40 * time.Millisecond
+}
+
+// sendInput types text one rune at a time so viewers see the command being
+// entered instead of it appearing all at once.
+func sendInput(send func(string) error, text string, delay time.Duration, sleep func(time.Duration)) error {
+	runes := []rune(text)
+	for i, r := range runes {
+		if err := send(string(r)); err != nil {
+			return err
+		}
+		if i < len(runes)-1 && delay > 0 {
+			sleep(delay)
+		}
+	}
+	return nil
 }

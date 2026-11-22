@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 const fakeTUI = `#!/usr/bin/env python3
@@ -59,5 +61,34 @@ func TestRunnerWritesTimeline(t *testing.T) {
 	}
 	if !tl.Scenes[0].End.After(tl.Scenes[0].Start) {
 		t.Fatalf("scene a timing = %#v", tl.Scenes[0])
+	}
+}
+
+func TestSendInputTypesEachRune(t *testing.T) {
+	var sent []string
+	var sleeps []time.Duration
+	err := sendInput(func(s string) error {
+		sent = append(sent, s)
+		return nil
+	}, "ab\n", 10*time.Millisecond, func(d time.Duration) { sleeps = append(sleeps, d) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(sent, "") != "ab\n" || len(sent) != 3 {
+		t.Fatalf("sent = %#v", sent)
+	}
+	if len(sleeps) != 2 || sleeps[0] != 10*time.Millisecond {
+		t.Fatalf("sleeps = %#v", sleeps)
+	}
+}
+
+func TestInputDelayHonorsReveal(t *testing.T) {
+	if got := inputDelay(Step{}); got != 40*time.Millisecond {
+		t.Fatalf("default delay = %v", got)
+	}
+	for _, reveal := range []string{"instant", "false"} {
+		if got := inputDelay(Step{Reveal: reveal}); got != 0 {
+			t.Fatalf("%s delay = %v", reveal, got)
+		}
 	}
 }
