@@ -13,7 +13,7 @@ func WriteTape(path, output, command string, plan Plan) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	wait := plan.Duration() + 10*time.Second
+	wait := plan.Duration() + 6*time.Second
 	data := fmt.Sprintf(`Output %s
 
 Set Shell "bash"
