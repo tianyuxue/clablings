@@ -12,9 +12,10 @@ import (
 )
 
 type Runner struct {
-	TUIPath string
-	Topo    string
-	Plan    Plan
+	TUIPath      string
+	Topo         string
+	Plan         Plan
+	TimelinePath string
 }
 
 func Load(path string) (Plan, error) {
@@ -72,10 +73,30 @@ func (r *Runner) Run(ctx context.Context) error {
 		_ = cmd.Wait()
 		return fmt.Errorf("wait for topology: %w", err)
 	}
+	timelinePath := r.TimelinePath
+	if timelinePath == "" {
+		timelinePath = os.Getenv("CLABLINGS_DEMO_TIMELINE")
+	}
+	timeline := &Timeline{}
+	timeline.MarkReady(time.Now())
+	defer func() {
+		if timelinePath != "" {
+			_ = SaveTimeline(timelinePath, timeline)
+		}
+	}()
 
 	id := 0
 	for _, scene := range r.Plan.Scenes {
+		timeline.StartScene(scene.ID, scene.Caption, time.Now())
 		for _, step := range scene.Steps {
+			if step.Command == "wait" {
+				if err := client.WaitScreen(step.Text, step.TimeoutDuration()); err != nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+					return fmt.Errorf("scene %s: %w", scene.ID, err)
+				}
+				continue
+			}
 			id++
 			if err := client.Command(Request{
 				Version: 1, ID: fmt.Sprintf("%d", id), Command: step.Command,
@@ -98,6 +119,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			case <-timer.C:
 			}
 		}
+		timeline.EndScene(scene.ID, time.Now())
 	}
 	id++
 	if err := client.Command(Request{Version: 1, ID: fmt.Sprintf("%d", id), Command: "quit"}); err != nil {
