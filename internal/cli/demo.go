@@ -88,9 +88,16 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 						return err
 					}
 				}
+				demoFile, err = filepath.Abs(demoFile)
+				if err != nil {
+					return err
+				}
+				resolved, err = filepath.Abs(resolved)
+				if err != nil {
+					return err
+				}
 				tape := filepath.Join(filepath.Dir(output), ".clablings-demo.tape")
-				command := demo.ShellQuote(exe) + " --sudo demo --root " + demo.ShellQuote(resolved) +
-					" --demo " + demo.ShellQuote(demoFile) + " --tui-bin " + demo.ShellQuote(bin)
+				command := recordCommand(exe, resolved, args[0], demoFile, bin)
 				if err := demo.WriteTape(tape, output, command, plan); err != nil {
 					return err
 				}
@@ -114,6 +121,12 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 		cmd.Flags().StringVar(&output, "output", "", "output GIF path (default: exercise/demo.gif)")
 	}
 	return cmd
+}
+
+func recordCommand(exe, root, exerciseID, demoFile, tuiBin string) string {
+	return demo.ShellQuote(exe) + " --sudo demo --root " + demo.ShellQuote(root) +
+		" --demo " + demo.ShellQuote(demoFile) + " --tui-bin " + demo.ShellQuote(tuiBin) +
+		" " + demo.ShellQuote(exerciseID)
 }
 
 func resolveTUI(explicit string) (string, error) {

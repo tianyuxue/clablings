@@ -13,7 +13,7 @@ func WriteTape(path, output, command string, plan Plan) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	wait := plan.Duration() + 15*time.Second
+	wait := plan.Duration() + 10*time.Second
 	data := fmt.Sprintf(`Output %s
 
 Set Shell "bash"
@@ -23,6 +23,7 @@ Set Width 1200
 Set Height 800
 Set Padding 18
 Set WindowBar Colorful
+Set TypingSpeed 15ms
 
 Type "clear; %s"
 Enter

@@ -41,12 +41,29 @@ func Load(path string) (Plan, error) {
 }
 
 func (r *Runner) Run(ctx context.Context) error {
-	dir := os.TempDir()
-	socket := filepath.Join(dir, fmt.Sprintf("clablings-demo-%d.sock", os.Getpid()))
-	_ = os.Remove(socket)
-	defer os.Remove(socket)
+	runDir, err := os.MkdirTemp("", "clablings-demo-")
+	if err != nil {
+		return fmt.Errorf("create demo run directory: %w", err)
+	}
+	defer os.RemoveAll(runDir)
 
-	cmd := exec.CommandContext(ctx, r.TUIPath, "--file", r.Topo, "--control-socket", socket)
+	topo := r.Topo
+	if !filepath.IsAbs(topo) {
+		topo, err = filepath.Abs(topo)
+		if err != nil {
+			return err
+		}
+	}
+	// containerlab inspects the working directory, so give the TUI a directory
+	// with exactly one topology file to avoid "found N lab files" failures.
+	topoLink := filepath.Join(runDir, "demo.clab.yml")
+	if err := os.Symlink(topo, topoLink); err != nil {
+		return fmt.Errorf("link demo topology: %w", err)
+	}
+	socket := filepath.Join(runDir, "control.sock")
+
+	cmd := exec.CommandContext(ctx, r.TUIPath, "--file", topoLink, "--control-socket", socket)
+	cmd.Dir = runDir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start clab-tui: %w", err)
