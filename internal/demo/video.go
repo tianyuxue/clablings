@@ -67,9 +67,11 @@ func BurnSubtitles(raw, srtPath, out string) error {
 		return err
 	}
 	dir := filepath.Dir(srtPath)
-	style := "FontName=Noto Sans CJK SC,FontSize=10,PrimaryColour=&H00FFFFFF," +
-		"OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,MarginV=4,Alignment=2"
-	vf := fmt.Sprintf("pad=iw:ih+90:0:0:black,subtitles=%s:fontsdir=/usr/share/fonts/opentype/noto:force_style='%s'",
+	// The bar continues VHS's default terminal background (#171717) so it does
+	// not read as a separate black frame. BorderStyle=1 draws only an outline.
+	style := "FontName=Noto Sans CJK SC,FontSize=9,PrimaryColour=&H00FFFFFF," +
+		"OutlineColour=&H80000000,BorderStyle=1,Outline=1,Shadow=0,MarginV=3,Alignment=2"
+	vf := fmt.Sprintf("pad=iw:ih+80:0:0:0x171717,subtitles=%s:fontsdir=/usr/share/fonts/opentype/noto:force_style='%s'",
 		filepath.Base(srtPath), style)
 	return runFFmpeg(dir, []string{
 		"-y", "-loglevel", "error",

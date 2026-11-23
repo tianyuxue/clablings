@@ -43,7 +43,7 @@ func TestBurnSubtitlesUsesCaptionBar(t *testing.T) {
 		t.Fatalf("dir = %q", *dir)
 	}
 	joined := strings.Join(*args, " ")
-	for _, want := range []string{"pad=iw:ih+90", "subtitles=01_access.zh.srt", "libx264"} {
+	for _, want := range []string{"pad=iw:ih+80:0:0:0x171717", "subtitles=01_access.zh.srt", "BorderStyle=1", "libx264"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("args %q missing %q", joined, want)
 		}
