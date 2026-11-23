@@ -19,6 +19,11 @@ type VideoPolicy struct {
 	Intro    *IntroPolicy    `yaml:"intro,omitempty"`
 	Minimap  *MinimapPolicy  `yaml:"minimap,omitempty"`
 	Subtitle *SubtitlePolicy `yaml:"subtitle,omitempty"`
+	Topology *TopologyPolicy `yaml:"topology,omitempty"`
+}
+
+type TopologyPolicy struct {
+	Style string `yaml:"style,omitempty"`
 }
 
 type SubtitlePolicy struct {
@@ -26,10 +31,11 @@ type SubtitlePolicy struct {
 }
 
 type IntroPolicy struct {
-	Enabled  *bool  `yaml:"enabled,omitempty"`
-	Duration string `yaml:"duration,omitempty"`
-	Title    string `yaml:"title,omitempty"`
-	Subtitle string `yaml:"subtitle,omitempty"`
+	Enabled     *bool  `yaml:"enabled,omitempty"`
+	Duration    string `yaml:"duration,omitempty"`
+	Title       string `yaml:"title,omitempty"`
+	Subtitle    string `yaml:"subtitle,omitempty"`
+	Description string `yaml:"description,omitempty"`
 }
 
 type MinimapPolicy struct {
@@ -117,6 +123,13 @@ func Validate(p Plan) error {
 	if p.Video != nil && p.Video.Intro != nil && p.Video.Intro.Duration != "" {
 		if d, err := time.ParseDuration(p.Video.Intro.Duration); err != nil || d <= 0 {
 			return fmt.Errorf("invalid intro duration %q", p.Video.Intro.Duration)
+		}
+	}
+	if p.Video != nil && p.Video.Topology != nil {
+		switch p.Video.Topology.Style {
+		case "", "clab", "light", "teal", "classic":
+		default:
+			return fmt.Errorf("invalid topology style %q", p.Video.Topology.Style)
 		}
 	}
 	if p.Video != nil && p.Video.Subtitle != nil && p.Video.Subtitle.BarColor != "" &&
@@ -264,4 +277,12 @@ func validHexColor(s string) bool {
 		}
 	}
 	return true
+}
+
+// TopologyStyle returns the topology palette name, defaulting to clab.
+func (p *VideoPolicy) TopologyStyle() string {
+	if p == nil || p.Topology == nil || p.Topology.Style == "" {
+		return "clab"
+	}
+	return p.Topology.Style
 }

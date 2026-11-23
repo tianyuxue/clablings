@@ -15,17 +15,79 @@ type MinimapInterval struct {
 	End   time.Duration
 }
 
-// BuildTopologyDOT renders the parsed topology as a compact left-to-right
-// Graphviz graph styled for the dark terminal recording.
-func BuildTopologyDOT(topo *engine.Topology) string {
-	return BuildTopologyDOTWithOptions(topo, nil, "LR")
+type topologyPalette struct {
+	Background   string
+	HostFill     string
+	HostBorder   string
+	SwitchFill   string
+	SwitchBorder string
+	RouterFill   string
+	RouterBorder string
+	Link         string
+	Font         string
+	Highlight    string
 }
 
-// BuildTopologyDOTWithOptions renders a topology with optional node/edge
-// highlighting and a layout direction (LR for the minimap, TB for the intro).
+var topologyPalettes = map[string]topologyPalette{
+	"clab": {
+		Background: "#0b1220", HostFill: "#0284c7", HostBorder: "#7dd3fc",
+		SwitchFill: "#075985", SwitchBorder: "#38bdf8",
+		RouterFill: "#0f766e", RouterBorder: "#5eead4",
+		Link: "#475569", Font: "#f8fafc", Highlight: "#f472b6",
+	},
+	"light": {
+		Background: "#f8fafc", HostFill: "#dbeafe", HostBorder: "#0386d2",
+		SwitchFill: "#e0f2fe", SwitchBorder: "#0386d2",
+		RouterFill: "#ccfbf1", RouterBorder: "#0f766e",
+		Link: "#bae6fd", Font: "#0f172a", Highlight: "#e11d48",
+	},
+	"teal": {
+		Background: "#111827", HostFill: "#0f766e", HostBorder: "#5eead4",
+		SwitchFill: "#b45309", SwitchBorder: "#fcd34d",
+		RouterFill: "#4338ca", RouterBorder: "#a5b4fc",
+		Link: "#64748b", Font: "#f8fafc", Highlight: "#fb7185",
+	},
+	"classic": {
+		Background: "#0f1117", HostFill: "#1d4ed8", HostBorder: "#334155",
+		SwitchFill: "#7c3aed", SwitchBorder: "#334155",
+		RouterFill: "#0f766e", RouterBorder: "#334155",
+		Link: "#64748b", Font: "#f8fafc", Highlight: "#ff5f87",
+	},
+}
+
+func topologyPaletteFor(name string) topologyPalette {
+	if p, ok := topologyPalettes[name]; ok {
+		return p
+	}
+	return topologyPalettes["clab"]
+}
+
+// BuildTopologyDOT renders the parsed topology with the default clab palette.
+func BuildTopologyDOT(topo *engine.Topology) string {
+	return BuildTopologyDOTStyled(topo, nil, "LR", "clab")
+}
+
+// BuildTopologyDOTWithOptions keeps the original signature for tests and
+// callers that do not need a custom palette.
 func BuildTopologyDOTWithOptions(topo *engine.Topology, focus []string, rankdir string) string {
+	return BuildTopologyDOTStyled(topo, focus, rankdir, "clab")
+}
+
+// BuildTopologyDOTStyled renders a topology with a named palette and optional
+// node/edge highlighting. rankdir is LR for the minimap, TB for the intro.
+func BuildTopologyDOTStyled(topo *engine.Topology, focus []string, rankdir, style string) string {
+	return BuildTopologyDOTStyledWithBackground(topo, focus, rankdir, style, "")
+}
+
+// BuildTopologyDOTStyledWithBackground overrides the graph background, e.g.
+// "transparent" for the intro so it blends with the sampled terminal color.
+func BuildTopologyDOTStyledWithBackground(topo *engine.Topology, focus []string, rankdir, style, background string) string {
 	if rankdir == "" {
 		rankdir = "LR"
+	}
+	p := topologyPaletteFor(style)
+	if background != "" {
+		p.Background = background
 	}
 	focused := map[string]bool{}
 	for _, name := range focus {
@@ -33,27 +95,30 @@ func BuildTopologyDOTWithOptions(topo *engine.Topology, focus []string, rankdir 
 	}
 	var b strings.Builder
 	b.WriteString("graph \"topology\" {\n")
-	fmt.Fprintf(&b, "  graph [rankdir=%s, bgcolor=\"#0f1117\", pad=\"0.35\", nodesep=\"0.40\", ranksep=\"0.55\", margin=0];\n", rankdir)
-	b.WriteString("  node [shape=box, style=\"rounded,filled\", fontcolor=\"#f8fafc\", fontname=\"Noto Sans CJK SC\", fontsize=20, color=\"#334155\", penwidth=1.4, margin=\"0.20,0.12\", height=0.55];\n")
-	b.WriteString("  edge [color=\"#64748b\", penwidth=1.8];\n")
+	fmt.Fprintf(&b, "  graph [rankdir=%s, bgcolor=%q, pad=\"0.35\", nodesep=\"0.40\", ranksep=\"0.55\", margin=0];\n", rankdir, p.Background)
+	fmt.Fprintf(&b, "  node [shape=box, style=\"rounded,filled\", fontcolor=%q, fontname=\"Noto Sans CJK SC\", fontsize=20, color=%q, penwidth=1.4, margin=\"0.20,0.12\", height=0.55];\n", p.Font, p.HostBorder)
+	fmt.Fprintf(&b, "  edge [color=%q, penwidth=1.8];\n", p.Link)
 	for _, n := range topo.Nodes {
-		fill := "#1d4ed8"
+		fill := p.HostFill
 		shape := ""
+		border := p.HostBorder
 		switch strings.ToLower(n.Group) {
 		case "switch":
-			fill, shape = "#7c3aed", "shape=hexagon, height=0.75, "
+			fill, shape, border = p.SwitchFill, "shape=hexagon, height=0.75, ", p.SwitchBorder
 		case "router":
-			fill, shape = "#0f766e", "shape=diamond, height=0.85, "
+			fill, shape, border = p.RouterFill, "shape=diamond, height=0.85, ", p.RouterBorder
 		}
 		highlight := ""
 		if focused[n.Name] {
-			highlight = `color="#ff5f87", penwidth=3, `
+			highlight = fmt.Sprintf(`color=%q, penwidth=3, `, p.Highlight)
+		} else {
+			highlight = fmt.Sprintf(`color=%q, `, border)
 		}
 		fmt.Fprintf(&b, "  %s [%s%sfillcolor=%q];\n", dotQuote(n.Name), highlight, shape, fill)
 	}
 	for _, l := range topo.Links {
 		if focused[l.A] && focused[l.B] {
-			fmt.Fprintf(&b, "  %s -- %s [color=\"#ff5f87\", penwidth=3];\n", dotQuote(l.A), dotQuote(l.B))
+			fmt.Fprintf(&b, "  %s -- %s [color=%q, penwidth=3];\n", dotQuote(l.A), dotQuote(l.B), p.Highlight)
 			continue
 		}
 		fmt.Fprintf(&b, "  %s -- %s;\n", dotQuote(l.A), dotQuote(l.B))
@@ -201,4 +266,9 @@ func hiddenInterval(start, end time.Duration, hide []MinimapInterval) bool {
 		}
 	}
 	return false
+}
+
+// TopologyBackground returns the palette background for intro composition.
+func TopologyBackground(style string) string {
+	return topologyPaletteFor(style).Background
 }

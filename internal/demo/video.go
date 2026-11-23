@@ -155,7 +155,10 @@ func overlayPosition(pos string) (string, string) {
 }
 
 // BuildIntro renders a full-screen topology intro with title and subtitle.
-func BuildIntro(pngPath, title, subtitle, outPath string, duration time.Duration) error {
+func BuildIntro(pngPath, title, subtitle, description, outPath string, duration time.Duration, backgroundColor string) error {
+	if backgroundColor == "" {
+		backgroundColor = "#0f1117"
+	}
 	dir := filepath.Dir(outPath)
 	titleFile := filepath.Join(dir, ".intro-title.txt")
 	subtitleFile := filepath.Join(dir, ".intro-subtitle.txt")
@@ -172,15 +175,36 @@ func BuildIntro(pngPath, title, subtitle, outPath string, duration time.Duration
 	if fadeOut < 0 {
 		fadeOut = 0
 	}
-	filter := fmt.Sprintf(
-		"[1:v]scale=-1:620[g];[0:v][g]overlay=(W-w)/2:170[bg];"+
-			"[bg]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=56:fontsize=42:fontcolor=0xf8fafc,"+
-			"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=118:fontsize=22:fontcolor=0x94a3b8,"+
-			"fade=t=in:st=0:d=0.4,fade=t=out:st=%.2f:d=0.4[v]",
-		font, titleFile, font, subtitleFile, fadeOut)
+	descLines := splitNonEmpty(description)
+	graphH := 620
+	graphY := 170
+	draw := fmt.Sprintf(
+		"[1:v]scale=-1:%d[g];[0:v][g]overlay=(W-w)/2:%d[bg];"+
+			"[bg]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=44:fontsize=42:fontcolor=0xf8fafc,"+
+			"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=104:fontsize=22:fontcolor=0x94a3b8",
+		graphH, graphY, font, titleFile, font, subtitleFile)
+	if len(descLines) > 0 {
+		graphH = 520
+		graphY = 250
+		draw = fmt.Sprintf(
+			"[1:v]scale=-1:%d[g];[0:v][g]overlay=(W-w)/2:%d[bg];"+
+				"[bg]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=36:fontsize=40:fontcolor=0xf8fafc,"+
+				"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=92:fontsize=20:fontcolor=0x94a3b8",
+			graphH, graphY, font, titleFile, font, subtitleFile)
+		for i, line := range descLines {
+			dpath := filepath.Join(dir, fmt.Sprintf(".intro-desc-%d.txt", i))
+			if err := os.WriteFile(dpath, []byte(line), 0o644); err != nil {
+				return err
+			}
+			defer os.Remove(dpath)
+			draw += fmt.Sprintf(",drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=%d:fontsize=22:fontcolor=0xcbd5e1",
+				font, dpath, 136+i*32)
+		}
+	}
+	filter := draw + fmt.Sprintf(",fade=t=in:st=0:d=0.4,fade=t=out:st=%.2f:d=0.4[v]", fadeOut)
 	return runFFmpeg("", []string{
 		"-y", "-loglevel", "error",
-		"-f", "lavfi", "-i", fmt.Sprintf("color=c=0x0f1117:s=1440x900:r=25:d=%.3f", duration.Seconds()),
+		"-f", "lavfi", "-i", fmt.Sprintf("color=c=0x%s:s=1440x900:r=25:d=%.3f", strings.TrimPrefix(backgroundColor, "#"), duration.Seconds()),
 		"-loop", "1", "-i", pngPath,
 		"-filter_complex", filter,
 		"-map", "[v]",
@@ -285,4 +309,14 @@ func dominantColor(img image.Image) string {
 		}
 	}
 	return fmt.Sprintf("#%06x", best)
+}
+
+func splitNonEmpty(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if strings.TrimSpace(line) != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }

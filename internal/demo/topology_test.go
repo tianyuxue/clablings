@@ -17,8 +17,8 @@ func TestBuildTopologyDOTGroupsAndLinks(t *testing.T) {
 		Links: []engine.TopoLink{{A: "h1", B: "sw1"}},
 	})
 	for _, want := range []string{
-		`"h1" [fillcolor="#1d4ed8"]`,
-		`"sw1" [shape=hexagon`,
+		`fillcolor="#0284c7"`,
+		`"sw1" [color="#38bdf8", shape=hexagon`,
 		`"h1" -- "sw1"`,
 		`rankdir=LR`,
 	} {
@@ -62,10 +62,10 @@ func TestBuildTopologyDOTHighlightsFocus(t *testing.T) {
 		Links: []engine.TopoLink{{A: "h1", B: "sw1"}},
 	}
 	dot := BuildTopologyDOTWithOptions(topo, []string{"h1", "sw1"}, "TB")
-	if !strings.Contains(dot, `"h1" [color="#ff5f87"`) {
+	if !strings.Contains(dot, `"h1" [color="#f472b6"`) {
 		t.Fatalf("node highlight missing:\n%s", dot)
 	}
-	if !strings.Contains(dot, `"h1" -- "sw1" [color="#ff5f87"`) {
+	if !strings.Contains(dot, `"h1" -- "sw1" [color="#f472b6"`) {
 		t.Fatalf("edge highlight missing:\n%s", dot)
 	}
 	if !strings.Contains(dot, "rankdir=TB") {

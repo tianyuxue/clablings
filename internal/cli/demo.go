@@ -270,7 +270,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	}
 	introDur := time.Duration(0)
 	if !noIntro && plan.Video.IntroEnabled() {
-		d, err := composeIntro(ex, plan, final)
+		d, err := composeIntro(ex, plan, final, barColor)
 		if err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: intro: %v\n", err)
 		} else {
@@ -534,7 +534,7 @@ func composeMinimap(ex *content.Exercise, plan demo.Plan, timeline *demo.Timelin
 		}
 		dotPath := filepath.Join(dir, fmt.Sprintf("map-%d.dot", len(variants)))
 		pngPath := filepath.Join(dir, fmt.Sprintf("map-%d.png", len(variants)))
-		if err := os.WriteFile(dotPath, []byte(demo.BuildTopologyDOTWithOptions(topo, focus, "LR")), 0o644); err != nil {
+		if err := os.WriteFile(dotPath, []byte(demo.BuildTopologyDOTStyled(topo, focus, "LR", plan.Video.TopologyStyle())), 0o644); err != nil {
 			return "", err
 		}
 		if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
@@ -566,7 +566,7 @@ func composeMinimap(ex *content.Exercise, plan demo.Plan, timeline *demo.Timelin
 
 // composeIntro prepends a full-screen topology title card. It returns the
 // intro duration so subtitles can be shifted.
-func composeIntro(ex *content.Exercise, plan demo.Plan, final string) (time.Duration, error) {
+func composeIntro(ex *content.Exercise, plan demo.Plan, final, backgroundColor string) (time.Duration, error) {
 	if ex.ChapterRef == nil || !ex.ChapterRef.HasTopology() {
 		return 0, nil
 	}
@@ -581,7 +581,8 @@ func composeIntro(ex *content.Exercise, plan demo.Plan, final string) (time.Dura
 	defer os.RemoveAll(dir)
 	dotPath := filepath.Join(dir, "intro.dot")
 	pngPath := filepath.Join(dir, "intro.png")
-	if err := os.WriteFile(dotPath, []byte(demo.BuildTopologyDOTWithOptions(topo, nil, "TB")), 0o644); err != nil {
+	dot := demo.BuildTopologyDOTStyledWithBackground(topo, nil, "TB", plan.Video.TopologyStyle(), "transparent")
+	if err := os.WriteFile(dotPath, []byte(dot), 0o644); err != nil {
 		return 0, err
 	}
 	if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
@@ -589,6 +590,7 @@ func composeIntro(ex *content.Exercise, plan demo.Plan, final string) (time.Dura
 	}
 	title := ex.Title
 	subtitle := ex.ChapterRef.ID + " / " + ex.ID
+	description := ""
 	if plan.Video != nil && plan.Video.Intro != nil {
 		if plan.Video.Intro.Title != "" {
 			title = plan.Video.Intro.Title
@@ -596,10 +598,14 @@ func composeIntro(ex *content.Exercise, plan demo.Plan, final string) (time.Dura
 		if plan.Video.Intro.Subtitle != "" {
 			subtitle = plan.Video.Intro.Subtitle
 		}
+		description = plan.Video.Intro.Description
 	}
 	duration := plan.Video.IntroDuration()
 	introPath := final + ".intro.mp4"
-	if err := demo.BuildIntro(pngPath, title, subtitle, introPath, duration); err != nil {
+	if backgroundColor == "" {
+		backgroundColor = "#171717"
+	}
+	if err := demo.BuildIntro(pngPath, title, subtitle, description, introPath, duration, backgroundColor); err != nil {
 		_ = os.Remove(introPath)
 		return 0, err
 	}
