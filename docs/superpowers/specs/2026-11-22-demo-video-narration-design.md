@@ -74,7 +74,10 @@ scenes:
 ```yaml
 video:
   intro:
-    duration: 4s
+    duration: 7s
+    description: |
+      最简单的二层网络：5 台主机连接 2 台交换机。
+      h1 和 h2 在同一网段，却 ping 不通。
     title: Access 端口承载无标签帧   # 可省略，默认 exercise title
   minimap:
     width: 420
@@ -83,8 +86,10 @@ video:
     hide_during: [capture]
 ```
 
-- `intro`：4 秒全屏拓扑 + 标题，竖向 Graphviz。
+- `intro`：全屏拓扑 + 标题 + 说明文字，竖向 Graphviz；拓扑用透明背景，
+  与采样到的终端背景融合。
 - `minimap`：右下角小地图；`hide_during` 引用语义状态，目前支持 `capture`。
+- `topology.style`：拓扑配色，支持 `clab`（默认）、`light`、`teal`、`classic`。
 - 场景可用 `topology.focus` 覆盖高亮节点；未写时从 `select`/`session`
   推导，选中接口时自动带上链路对端。
 
