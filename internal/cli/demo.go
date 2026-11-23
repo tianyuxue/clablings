@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -30,7 +31,7 @@ func newRecordCmd() *cobra.Command {
 
 func newDemoLikeCmd(record bool) *cobra.Command {
 	var root, demoFile, tuiBin, outputDir, timelinePath string
-	var destroy, burn, prepareOnly, noPrepare, destroyOnly, noGitReset bool
+	var destroy, burn, prepareOnly, noPrepare, destroyOnly, noGitReset, noMinimap bool
 	use := "demo"
 	short := "Run the current exercise demonstration"
 	if record {
@@ -83,7 +84,7 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 				return err
 			}
 			if record {
-				return runRecord(cmd, resolved, ex, plan, demoFile, bin, outputDir, burn, destroy)
+				return runRecord(cmd, resolved, ex, plan, demoFile, bin, outputDir, burn, destroy, noMinimap)
 			}
 			return runDemo(cmd, resolved, ex, plan, bin, destroy, prepareOnly, noPrepare, noGitReset, timelinePath)
 		},
@@ -100,6 +101,7 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 	if record {
 		cmd.Flags().StringVar(&outputDir, "output-dir", "", "video directory (default: sibling vhs-video/<chapter>/<exercise>)")
 		cmd.Flags().BoolVar(&burn, "burn", false, "also render a burned-in subtitle MP4")
+		cmd.Flags().BoolVar(&noMinimap, "no-minimap", false, "do not overlay the topology minimap")
 	}
 	return cmd
 }
@@ -169,7 +171,7 @@ func removeDerived(ch *content.Chapter) {
 	}
 }
 
-func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Plan, demoFile, tuiBin, outputDir string, burn, destroy bool) error {
+func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Plan, demoFile, tuiBin, outputDir string, burn, destroy, noMinimap bool) error {
 	vhs, err := exec.LookPath("vhs")
 	if err != nil {
 		return fmt.Errorf("vhs not found in PATH: %w", err)
@@ -252,6 +254,11 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	}
 	if err := demo.EncodeSegment(raw, final, start, end); err != nil {
 		return err
+	}
+	if !noMinimap {
+		if err := composeMinimap(ex, plan, timeline, crop, final, end-start); err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: minimap: %v\n", err)
+		}
 	}
 	srt := demo.BuildSRT(plan, timeline, crop)
 	if err := os.WriteFile(srtPath, []byte(srt), 0o644); err != nil {
@@ -452,4 +459,36 @@ func resolveTUI(explicit string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("clab-tui not found; set --tui-bin or CLAB_TUI_BIN")
+}
+
+// composeMinimap renders the chapter topology and overlays it on the video.
+// Failures are non-fatal: the recording is still usable without the map.
+func composeMinimap(ex *content.Exercise, plan demo.Plan, timeline *demo.Timeline, crop time.Time, final string, duration time.Duration) error {
+	if ex.ChapterRef == nil || !ex.ChapterRef.HasTopology() {
+		return nil
+	}
+	topo, err := engine.ParseTopology(ex.ChapterRef.TopologyPath)
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "clablings-minimap-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	dotPath := filepath.Join(dir, "topology.dot")
+	pngPath := filepath.Join(dir, "topology.png")
+	if err := demo.WriteTopologyDot(topo, dotPath); err != nil {
+		return err
+	}
+	if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
+		return err
+	}
+	hide := demo.MinimapHiddenIntervals(plan, timeline, crop)
+	tmp := final + ".map.mp4"
+	if err := demo.ComposeMinimap(final, pngPath, tmp, 420, 0.88, hide, duration); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, final)
 }

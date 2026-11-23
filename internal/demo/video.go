@@ -82,6 +82,31 @@ func BurnSubtitles(raw, srtPath, out string) error {
 
 func osMkdirAll(dir string) error { return os.MkdirAll(dir, 0o755) }
 
+// ComposeMinimap overlays a topology image in the bottom-right corner,
+// semi-transparent with a thin border. hide lists capture-pane intervals where
+// the overlay must disappear so it never covers packet text.
+func ComposeMinimap(videoPath, pngPath, outPath string, width int, alpha float64, hide []MinimapInterval, duration time.Duration) error {
+	filter := fmt.Sprintf(
+		"[1:v]scale=%d:-1,format=rgba,pad=iw+4:ih+4:2:2:color=0x94a3b8@0.7,colorchannelmixer=aa=%.2f[pip];[0:v][pip]overlay=W-w-24:H-h-48",
+		width, alpha)
+	if len(hide) > 0 {
+		var parts []string
+		for _, iv := range hide {
+			parts = append(parts, fmt.Sprintf("between(t,%.3f,%.3f)", iv.Start.Seconds(), iv.End.Seconds()))
+		}
+		filter += ":enable='not(" + strings.Join(parts, "+") + ")'"
+	}
+	return runFFmpeg("", []string{
+		"-y", "-loglevel", "error",
+		"-i", videoPath,
+		"-loop", "1", "-i", pngPath,
+		"-filter_complex", filter,
+		"-t", fmt.Sprintf("%.3f", duration.Seconds()),
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		outPath,
+	})
+}
+
 // VideoWindow converts wall-clock scene times to offsets in the raw recording.
 // VHS starts recording a little after the process starts, so timestamps are
 // shifted by calibration. crop is the wall-clock zero for subtitles.

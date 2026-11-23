@@ -123,3 +123,24 @@ func TestVideoWindowAlignsCropWithReady(t *testing.T) {
 		t.Fatalf("crop = %v", crop)
 	}
 }
+
+func TestComposeMinimapArgs(t *testing.T) {
+	_, args := captureFFmpeg(t)
+	hide := []MinimapInterval{
+		{Start: 68 * time.Second, End: 78*time.Second + 420*time.Millisecond},
+	}
+	if err := ComposeMinimap("/v/in.mp4", "/v/topo.png", "/v/out.mp4", 420, 0.88, hide, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(*args, " ")
+	for _, want := range []string{
+		"scale=420",
+		"colorchannelmixer=aa=0.88",
+		"enable='not(between(t,68.000,78.420))'",
+		"-loop 1",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args %q missing %q", joined, want)
+		}
+	}
+}
