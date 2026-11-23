@@ -68,8 +68,8 @@ func BurnSubtitles(raw, srtPath, out string) error {
 	}
 	dir := filepath.Dir(srtPath)
 	style := "FontName=Noto Sans CJK SC,FontSize=10,PrimaryColour=&H00FFFFFF," +
-		"OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,MarginV=6,Alignment=2"
-	vf := fmt.Sprintf("pad=iw:ih+160:0:0:black,subtitles=%s:fontsdir=/usr/share/fonts/opentype/noto:force_style='%s'",
+		"OutlineColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,MarginV=4,Alignment=2"
+	vf := fmt.Sprintf("pad=iw:ih+90:0:0:black,subtitles=%s:fontsdir=/usr/share/fonts/opentype/noto:force_style='%s'",
 		filepath.Base(srtPath), style)
 	return runFFmpeg(dir, []string{
 		"-y", "-loglevel", "error",
