@@ -125,6 +125,18 @@ func Validate(p Plan) error {
 			return fmt.Errorf("invalid intro duration %q", p.Video.Intro.Duration)
 		}
 	}
+	if p.Video != nil && p.Video.Intro != nil && p.Video.Intro.Description != "" {
+		lines := splitNonEmpty(p.Video.Intro.Description)
+		if len(lines) > 0 {
+			seg := p.Video.IntroDuration() / time.Duration(len(lines))
+			for _, line := range lines {
+				chars := utf8.RuneCountInString(line)
+				if seg > 0 && float64(chars)/seg.Seconds() > 5 {
+					return fmt.Errorf("intro caption %q is too fast (%.1f chars/s)", line, float64(chars)/seg.Seconds())
+				}
+			}
+		}
+	}
 	if p.Video != nil && p.Video.Topology != nil {
 		switch p.Video.Topology.Style {
 		case "", "clab", "light", "teal", "classic":

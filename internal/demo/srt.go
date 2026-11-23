@@ -18,6 +18,19 @@ func BuildSRT(plan Plan, tl *Timeline, crop time.Time) string {
 	}
 	var sb strings.Builder
 	n := 0
+	if tl.IntroSeconds > 0 && plan.Video != nil && plan.Video.Intro != nil {
+		lines := splitNonEmpty(plan.Video.Intro.Description)
+		if len(lines) > 0 {
+			intro := time.Duration(tl.IntroSeconds * float64(time.Second))
+			seg := intro / time.Duration(len(lines))
+			for i, line := range lines {
+				start := time.Duration(i) * seg
+				end := start + seg
+				n++
+				fmt.Fprintf(&sb, "%d\n%s --> %s\n%s\n\n", n, srtTime(start), srtTime(end), line)
+			}
+		}
+	}
 	for _, scene := range tl.Scenes {
 		caption := scene.Caption
 		if c := captions[scene.ID]; c != "" {

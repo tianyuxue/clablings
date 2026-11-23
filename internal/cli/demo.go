@@ -590,7 +590,6 @@ func composeIntro(ex *content.Exercise, plan demo.Plan, final, backgroundColor s
 	}
 	title := ex.Title
 	subtitle := ex.ChapterRef.ID + " / " + ex.ID
-	description := ""
 	if plan.Video != nil && plan.Video.Intro != nil {
 		if plan.Video.Intro.Title != "" {
 			title = plan.Video.Intro.Title
@@ -598,14 +597,13 @@ func composeIntro(ex *content.Exercise, plan demo.Plan, final, backgroundColor s
 		if plan.Video.Intro.Subtitle != "" {
 			subtitle = plan.Video.Intro.Subtitle
 		}
-		description = plan.Video.Intro.Description
 	}
 	duration := plan.Video.IntroDuration()
 	introPath := final + ".intro.mp4"
 	if backgroundColor == "" {
 		backgroundColor = "#171717"
 	}
-	if err := demo.BuildIntro(pngPath, title, subtitle, description, introPath, duration, backgroundColor); err != nil {
+	if err := demo.BuildIntro(pngPath, title, subtitle, introPath, duration, backgroundColor); err != nil {
 		_ = os.Remove(introPath)
 		return 0, err
 	}

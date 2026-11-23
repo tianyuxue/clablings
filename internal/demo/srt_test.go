@@ -1,6 +1,7 @@
 package demo
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -42,4 +43,25 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func TestBuildSRTIncludesIntroCues(t *testing.T) {
+	base := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
+	plan := Plan{
+		Video:  &VideoPolicy{Intro: &IntroPolicy{Description: "第一行\n第二行"}},
+		Scenes: []Scene{{ID: "a", Caption: "场景"}},
+	}
+	tl := &Timeline{IntroSeconds: 4, Scenes: []SceneTiming{
+		{ID: "a", Start: base, End: base.Add(2 * time.Second)},
+	}}
+	got := BuildSRT(plan, tl, base.Add(-4*time.Second))
+	for _, want := range []string{
+		"00:00:00,000 --> 00:00:02,000\n第一行",
+		"00:00:02,000 --> 00:00:04,000\n第二行",
+		"00:00:04,000 --> 00:00:06,000\n场景",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("srt missing %q:\n%s", want, got)
+		}
+	}
 }
