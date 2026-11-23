@@ -67,7 +67,28 @@ scenes:
 - 第一版只支持 `caption`；`narration` 字段留给后续 TTS，不实现。
 - 每个场景的 `hold` 必须覆盖字幕阅读时间；lint 检查 `字数 / hold <= 5`。
 
-### 4.2 场景规划（01_access）
+### 4.2 视频策略
+
+每个 exercise 在 `demo.yaml` 顶部声明自己的成片策略，Go 只解释固定 schema：
+
+```yaml
+video:
+  intro:
+    duration: 4s
+    title: Access 端口承载无标签帧   # 可省略，默认 exercise title
+  minimap:
+    width: 420
+    opacity: 0.88
+    border: true
+    hide_during: [capture]
+```
+
+- `intro`：4 秒全屏拓扑 + 标题，竖向 Graphviz。
+- `minimap`：右下角小地图；`hide_during` 引用语义状态，目前支持 `capture`。
+- 场景可用 `topology.focus` 覆盖高亮节点；未写时从 `select`/`session`
+  推导，选中接口时自动带上链路对端。
+
+### 4.3 场景规划（01_access）
 
 | id | 画面 | 字幕要点 |
 |----|------|----------|
