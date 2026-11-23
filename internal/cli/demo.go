@@ -322,7 +322,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 }
 
 func newRenderCmd() *cobra.Command {
-	var root, outputDir, inputVideo, outputVideo string
+	var root, outputDir, inputVideo, outputVideo, srtFile, barColorFlag string
 	var burn bool
 	cmd := &cobra.Command{
 		Use:          "render [exercise-id]",
@@ -330,6 +330,20 @@ func newRenderCmd() *cobra.Command {
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if srtFile != "" {
+				if !burn || inputVideo == "" || outputVideo == "" {
+					return fmt.Errorf("--srt requires --burn, --input and --output")
+				}
+				color := barColorFlag
+				if color == "" {
+					color = "#171717"
+				}
+				if err := demo.BurnSubtitles(inputVideo, srtFile, outputVideo, color); err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "video: %s\n", outputVideo)
+				return nil
+			}
 			resolved, err := resolveRoot(root)
 			if err != nil {
 				return err
@@ -412,6 +426,8 @@ func newRenderCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&burn, "burn", false, "render a burned-in subtitle MP4")
 	cmd.Flags().StringVar(&inputVideo, "input", "", "video to burn (default: exercise clean master)")
 	cmd.Flags().StringVar(&outputVideo, "output", "", "output video path (default: <exercise>-zh.mp4)")
+	cmd.Flags().StringVar(&srtFile, "srt", "", "use this SRT and skip exercise/timeline lookup (requires --burn)")
+	cmd.Flags().StringVar(&barColorFlag, "bar-color", "", "subtitle bar color for --srt (default #171717)")
 	return cmd
 }
 
