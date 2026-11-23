@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -31,7 +32,7 @@ func newRecordCmd() *cobra.Command {
 
 func newDemoLikeCmd(record bool) *cobra.Command {
 	var root, demoFile, tuiBin, outputDir, timelinePath string
-	var destroy, burn, prepareOnly, noPrepare, destroyOnly, noGitReset, noMinimap bool
+	var destroy, burn, prepareOnly, noPrepare, destroyOnly, noGitReset, noMinimap, noIntro bool
 	use := "demo"
 	short := "Run the current exercise demonstration"
 	if record {
@@ -84,7 +85,7 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 				return err
 			}
 			if record {
-				return runRecord(cmd, resolved, ex, plan, demoFile, bin, outputDir, burn, destroy, noMinimap)
+				return runRecord(cmd, resolved, ex, plan, demoFile, bin, outputDir, burn, destroy, noMinimap, noIntro)
 			}
 			return runDemo(cmd, resolved, ex, plan, bin, destroy, prepareOnly, noPrepare, noGitReset, timelinePath)
 		},
@@ -102,6 +103,7 @@ func newDemoLikeCmd(record bool) *cobra.Command {
 		cmd.Flags().StringVar(&outputDir, "output-dir", "", "video directory (default: sibling vhs-video/<chapter>/<exercise>)")
 		cmd.Flags().BoolVar(&burn, "burn", false, "also render a burned-in subtitle MP4")
 		cmd.Flags().BoolVar(&noMinimap, "no-minimap", false, "do not overlay the topology minimap")
+		cmd.Flags().BoolVar(&noIntro, "no-intro", false, "do not prepend the topology intro")
 	}
 	return cmd
 }
@@ -171,7 +173,7 @@ func removeDerived(ch *content.Chapter) {
 	}
 }
 
-func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Plan, demoFile, tuiBin, outputDir string, burn, destroy, noMinimap bool) error {
+func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.Plan, demoFile, tuiBin, outputDir string, burn, destroy, noMinimap, noIntro bool) error {
 	vhs, err := exec.LookPath("vhs")
 	if err != nil {
 		return fmt.Errorf("vhs not found in PATH: %w", err)
@@ -249,18 +251,32 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	}
 	timeline.Crop = crop
 	timeline.DemoFile = demoFile
-	if err := demo.SaveTimeline(timelinePath, timeline); err != nil {
-		return fmt.Errorf("save timeline: %w", err)
-	}
 	if err := demo.EncodeSegment(raw, final, start, end); err != nil {
 		return err
 	}
-	if !noMinimap {
+	if !noMinimap && plan.Video.MinimapEnabled() {
 		if err := composeMinimap(ex, plan, timeline, crop, final, end-start); err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: minimap: %v\n", err)
 		}
 	}
-	srt := demo.BuildSRT(plan, timeline, crop)
+	introDur := time.Duration(0)
+	if !noIntro && plan.Video.IntroEnabled() {
+		d, err := composeIntro(ex, plan, final)
+		if err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: intro: %v\n", err)
+		} else {
+			introDur = d
+		}
+	}
+	timeline.IntroSeconds = introDur.Seconds()
+	if err := demo.SaveTimeline(timelinePath, timeline); err != nil {
+		return fmt.Errorf("save timeline: %w", err)
+	}
+	srtCrop := crop
+	if introDur > 0 {
+		srtCrop = crop.Add(-introDur)
+	}
+	srt := demo.BuildSRT(plan, timeline, srtCrop)
 	if err := os.WriteFile(srtPath, []byte(srt), 0o644); err != nil {
 		return err
 	}
@@ -322,6 +338,9 @@ func newRenderCmd() *cobra.Command {
 			crop := timeline.Crop
 			if crop.IsZero() {
 				crop = timeline.Ready
+			}
+			if timeline.IntroSeconds > 0 {
+				crop = crop.Add(-time.Duration(timeline.IntroSeconds * float64(time.Second)))
 			}
 			srtPath := filepath.Join(dir, ex.ID+".zh.srt")
 			srt := demo.BuildSRT(plan, timeline, crop)
@@ -461,8 +480,9 @@ func resolveTUI(explicit string) (string, error) {
 	return "", fmt.Errorf("clab-tui not found; set --tui-bin or CLAB_TUI_BIN")
 }
 
-// composeMinimap renders the chapter topology and overlays it on the video.
-// Failures are non-fatal: the recording is still usable without the map.
+// composeMinimap renders per-scene topology variants and overlays them on the
+// terminal recording. Timing and focus come from the plan; failures are
+// non-fatal because a recording without the map is still usable.
 func composeMinimap(ex *content.Exercise, plan demo.Plan, timeline *demo.Timeline, crop time.Time, final string, duration time.Duration) error {
 	if ex.ChapterRef == nil || !ex.ChapterRef.HasTopology() {
 		return nil
@@ -476,19 +496,107 @@ func composeMinimap(ex *content.Exercise, plan demo.Plan, timeline *demo.Timelin
 		return err
 	}
 	defer os.RemoveAll(dir)
-	dotPath := filepath.Join(dir, "topology.dot")
-	pngPath := filepath.Join(dir, "topology.png")
-	if err := demo.WriteTopologyDot(topo, dotPath); err != nil {
-		return err
+
+	var hide []demo.MinimapInterval
+	if plan.Video.HidesDuring("capture") {
+		hide = demo.MinimapHiddenIntervals(plan, timeline, crop)
 	}
-	if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
-		return err
+	windows := demo.SceneWindows(plan, timeline, crop, hide, topo)
+	if len(windows) == 0 {
+		return nil
 	}
-	hide := demo.MinimapHiddenIntervals(plan, timeline, crop)
+
+	variants := map[string]string{}
+	render := func(focus []string) (string, error) {
+		key := focusKey(focus)
+		if png, ok := variants[key]; ok {
+			return png, nil
+		}
+		dotPath := filepath.Join(dir, fmt.Sprintf("map-%d.dot", len(variants)))
+		pngPath := filepath.Join(dir, fmt.Sprintf("map-%d.png", len(variants)))
+		if err := os.WriteFile(dotPath, []byte(demo.BuildTopologyDOTWithOptions(topo, focus, "LR")), 0o644); err != nil {
+			return "", err
+		}
+		if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
+			return "", err
+		}
+		variants[key] = pngPath
+		return pngPath, nil
+	}
+
+	var overlays []demo.Overlay
+	for _, w := range windows {
+		png, err := render(w.Focus)
+		if err != nil {
+			return err
+		}
+		overlays = append(overlays, demo.Overlay{
+			PNG: png, Start: w.Start, End: w.End,
+			Width: plan.Video.MinimapWidth(), Opacity: plan.Video.MinimapOpacity(),
+			Border: plan.Video.MinimapBorder(), Position: plan.Video.MinimapPosition(),
+		})
+	}
 	tmp := final + ".map.mp4"
-	if err := demo.ComposeMinimap(final, pngPath, tmp, 420, 0.88, hide, duration); err != nil {
+	if err := demo.ComposeOverlays(final, tmp, overlays, duration); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, final)
+}
+
+// composeIntro prepends a full-screen topology title card. It returns the
+// intro duration so subtitles can be shifted.
+func composeIntro(ex *content.Exercise, plan demo.Plan, final string) (time.Duration, error) {
+	if ex.ChapterRef == nil || !ex.ChapterRef.HasTopology() {
+		return 0, nil
+	}
+	topo, err := engine.ParseTopology(ex.ChapterRef.TopologyPath)
+	if err != nil {
+		return 0, err
+	}
+	dir, err := os.MkdirTemp("", "clablings-intro-")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(dir)
+	dotPath := filepath.Join(dir, "intro.dot")
+	pngPath := filepath.Join(dir, "intro.png")
+	if err := os.WriteFile(dotPath, []byte(demo.BuildTopologyDOTWithOptions(topo, nil, "TB")), 0o644); err != nil {
+		return 0, err
+	}
+	if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
+		return 0, err
+	}
+	title := ex.Title
+	subtitle := ex.ChapterRef.ID + " / " + ex.ID
+	if plan.Video != nil && plan.Video.Intro != nil {
+		if plan.Video.Intro.Title != "" {
+			title = plan.Video.Intro.Title
+		}
+		if plan.Video.Intro.Subtitle != "" {
+			subtitle = plan.Video.Intro.Subtitle
+		}
+	}
+	duration := plan.Video.IntroDuration()
+	introPath := final + ".intro.mp4"
+	if err := demo.BuildIntro(pngPath, title, subtitle, introPath, duration); err != nil {
+		_ = os.Remove(introPath)
+		return 0, err
+	}
+	defer os.Remove(introPath)
+	joined := final + ".joined.mp4"
+	if err := demo.ConcatVideos(introPath, final, joined); err != nil {
+		_ = os.Remove(joined)
+		return 0, err
+	}
+	if err := os.Rename(joined, final); err != nil {
+		return 0, err
+	}
+	return duration, nil
+}
+
+func focusKey(focus []string) string {
+	c := append([]string(nil), focus...)
+	sort.Strings(c)
+	return strings.Join(c, ",")
 }

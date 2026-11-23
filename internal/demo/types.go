@@ -8,16 +8,46 @@ import (
 )
 
 type Plan struct {
-	Version int     `yaml:"version"`
-	Scenes  []Scene `yaml:"scenes"`
+	Version int          `yaml:"version"`
+	Video   *VideoPolicy `yaml:"video,omitempty"`
+	Scenes  []Scene      `yaml:"scenes"`
+}
+
+// VideoPolicy is per-exercise presentation policy. Go supplies defaults;
+// content decides whether to use an intro, a minimap, and when to hide it.
+type VideoPolicy struct {
+	Intro   *IntroPolicy   `yaml:"intro,omitempty"`
+	Minimap *MinimapPolicy `yaml:"minimap,omitempty"`
+}
+
+type IntroPolicy struct {
+	Enabled  *bool  `yaml:"enabled,omitempty"`
+	Duration string `yaml:"duration,omitempty"`
+	Title    string `yaml:"title,omitempty"`
+	Subtitle string `yaml:"subtitle,omitempty"`
+}
+
+type MinimapPolicy struct {
+	Enabled    *bool    `yaml:"enabled,omitempty"`
+	Position   string   `yaml:"position,omitempty"`
+	Width      int      `yaml:"width,omitempty"`
+	Opacity    float64  `yaml:"opacity,omitempty"`
+	Border     *bool    `yaml:"border,omitempty"`
+	HideDuring []string `yaml:"hide_during,omitempty"`
 }
 
 type Scene struct {
-	ID      string `yaml:"id"`
-	Title   string `yaml:"title"`
-	Caption string `yaml:"caption"`
-	Steps   []Step `yaml:"steps"`
-	Hold    string `yaml:"hold"`
+	ID       string        `yaml:"id"`
+	Title    string        `yaml:"title"`
+	Caption  string        `yaml:"caption"`
+	Steps    []Step        `yaml:"steps"`
+	Hold     string        `yaml:"hold"`
+	Topology *TopologyHint `yaml:"topology,omitempty"`
+}
+
+// TopologyHint controls minimap highlighting for a scene.
+type TopologyHint struct {
+	Focus []string `yaml:"focus"`
 }
 
 type Step struct {
@@ -79,6 +109,29 @@ func Validate(p Plan) error {
 	if len(p.Scenes) == 0 {
 		return fmt.Errorf("demo has no scenes")
 	}
+	if p.Video != nil && p.Video.Intro != nil && p.Video.Intro.Duration != "" {
+		if d, err := time.ParseDuration(p.Video.Intro.Duration); err != nil || d <= 0 {
+			return fmt.Errorf("invalid intro duration %q", p.Video.Intro.Duration)
+		}
+	}
+	if p.Video != nil && p.Video.Minimap != nil {
+		if p.Video.Minimap.Opacity < 0 || p.Video.Minimap.Opacity > 1 {
+			return fmt.Errorf("minimap opacity must be between 0 and 1")
+		}
+		if p.Video.Minimap.Width < 0 {
+			return fmt.Errorf("minimap width must be positive")
+		}
+		switch p.Video.Minimap.Position {
+		case "", "bottom-right", "top-right", "bottom-left", "top-left":
+		default:
+			return fmt.Errorf("invalid minimap position %q", p.Video.Minimap.Position)
+		}
+		for _, state := range p.Video.Minimap.HideDuring {
+			if state != "capture" {
+				return fmt.Errorf("unsupported minimap hide state %q", state)
+			}
+		}
+	}
 	for _, scene := range p.Scenes {
 		if scene.ID == "" {
 			return fmt.Errorf("demo scene has empty id")
@@ -116,4 +169,70 @@ func Validate(p Plan) error {
 		}
 	}
 	return nil
+}
+
+func boolValue(p *bool, def bool) bool {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+func (p *VideoPolicy) IntroEnabled() bool {
+	return p == nil || p.Intro == nil || boolValue(p.Intro.Enabled, true)
+}
+
+func (p *VideoPolicy) IntroDuration() time.Duration {
+	if p == nil || p.Intro == nil || p.Intro.Duration == "" {
+		return 4 * time.Second
+	}
+	d, err := time.ParseDuration(p.Intro.Duration)
+	if err != nil || d <= 0 {
+		return 4 * time.Second
+	}
+	return d
+}
+
+func (p *VideoPolicy) MinimapEnabled() bool {
+	return p == nil || p.Minimap == nil || boolValue(p.Minimap.Enabled, true)
+}
+
+func (p *VideoPolicy) MinimapWidth() int {
+	if p == nil || p.Minimap == nil || p.Minimap.Width <= 0 {
+		return 420
+	}
+	return p.Minimap.Width
+}
+
+func (p *VideoPolicy) MinimapOpacity() float64 {
+	if p == nil || p.Minimap == nil || p.Minimap.Opacity <= 0 {
+		return 0.88
+	}
+	return p.Minimap.Opacity
+}
+
+func (p *VideoPolicy) MinimapBorder() bool {
+	if p == nil || p.Minimap == nil {
+		return true
+	}
+	return boolValue(p.Minimap.Border, true)
+}
+
+func (p *VideoPolicy) MinimapPosition() string {
+	if p == nil || p.Minimap == nil || p.Minimap.Position == "" {
+		return "bottom-right"
+	}
+	return p.Minimap.Position
+}
+
+func (p *VideoPolicy) HidesDuring(state string) bool {
+	if p == nil || p.Minimap == nil {
+		return state == "capture"
+	}
+	for _, s := range p.Minimap.HideDuring {
+		if s == state {
+			return true
+		}
+	}
+	return false
 }

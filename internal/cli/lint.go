@@ -120,6 +120,13 @@ func lintLibrary(root string) ([]string, error) {
 								problems = append(problems, fmt.Sprintf("%s: demo scene %s references unknown node %q", ex.FullID(), scene.ID, step.Node))
 							}
 						}
+						if scene.Topology != nil && nodes != nil {
+							for _, name := range scene.Topology.Focus {
+								if !nodes[name] {
+									problems = append(problems, fmt.Sprintf("%s: demo scene %s focus references unknown node %q", ex.FullID(), scene.ID, name))
+								}
+							}
+						}
 					}
 				}
 			}

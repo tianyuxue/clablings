@@ -82,37 +82,119 @@ func BurnSubtitles(raw, srtPath, out string) error {
 
 func osMkdirAll(dir string) error { return os.MkdirAll(dir, 0o755) }
 
-// ComposeMinimap overlays a topology image in the bottom-right corner,
-// semi-transparent with a thin border. hide lists capture-pane intervals where
-// the overlay must disappear so it never covers packet text.
-func ComposeMinimap(videoPath, pngPath, outPath string, width int, alpha float64, hide []MinimapInterval, duration time.Duration) error {
-	filter := fmt.Sprintf(
-		"[1:v]scale=%d:-1,format=rgba,pad=iw+4:ih+4:2:2:color=0x94a3b8@0.7,colorchannelmixer=aa=%.2f[pip];[0:v][pip]overlay=W-w-24:H-h-48",
-		width, alpha)
-	if len(hide) > 0 {
-		var parts []string
-		for _, iv := range hide {
-			parts = append(parts, fmt.Sprintf("between(t,%.3f,%.3f)", iv.Start.Seconds(), iv.End.Seconds()))
-		}
-		filter += ":enable='not(" + strings.Join(parts, "+") + ")'"
+// Overlay is one timed image overlay (a minimap variant or a callout).
+type Overlay struct {
+	PNG      string
+	Start    time.Duration
+	End      time.Duration
+	Width    int
+	Opacity  float64
+	Border   bool
+	Position string
+}
+
+// ComposeOverlays chains timed image overlays onto a video. Each overlay is
+// scaled, optionally bordered, made semi-transparent, and positioned in a
+// corner for its time window.
+func ComposeOverlays(videoPath, outPath string, overlays []Overlay, duration time.Duration) error {
+	if len(overlays) == 0 {
+		return nil
 	}
+	args := []string{"-y", "-loglevel", "error", "-i", videoPath}
+	for _, ov := range overlays {
+		args = append(args, "-loop", "1", "-i", ov.PNG)
+	}
+	var filter strings.Builder
+	prev := "[0:v]"
+	for i, ov := range overlays {
+		label := fmt.Sprintf("m%d", i)
+		next := fmt.Sprintf("v%d", i)
+		border := ""
+		if ov.Border {
+			border = ",pad=iw+4:ih+4:2:2:color=0x94a3b8@0.7"
+		}
+		fmt.Fprintf(&filter, "[%d:v]scale=%d:-1,format=rgba%s,colorchannelmixer=aa=%.2f[%s];",
+			i+1, ov.Width, border, ov.Opacity, label)
+		x, y := overlayPosition(ov.Position)
+		fmt.Fprintf(&filter, "%s[%s]overlay=%s:%s:enable='between(t,%.3f,%.3f)'[%s];",
+			prev, label, x, y, ov.Start.Seconds(), ov.End.Seconds(), next)
+		prev = "[" + next + "]"
+	}
+	last := strings.TrimSuffix(prev, ";")
+	last = strings.Trim(last, "[]")
+	filter.WriteString("[" + last + "]null[outv]")
+	args = append(args,
+		"-filter_complex", filter.String(),
+		"-map", "[outv]",
+		"-t", fmt.Sprintf("%.3f", duration.Seconds()),
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		outPath,
+	)
+	return runFFmpeg("", args)
+}
+
+func overlayPosition(pos string) (string, string) {
+	switch pos {
+	case "top-right":
+		return "W-w-24", "24"
+	case "bottom-left":
+		return "24", "H-h-48"
+	case "top-left":
+		return "24", "24"
+	default:
+		return "W-w-24", "H-h-48"
+	}
+}
+
+// BuildIntro renders a full-screen topology intro with title and subtitle.
+func BuildIntro(pngPath, title, subtitle, outPath string, duration time.Duration) error {
+	dir := filepath.Dir(outPath)
+	titleFile := filepath.Join(dir, ".intro-title.txt")
+	subtitleFile := filepath.Join(dir, ".intro-subtitle.txt")
+	if err := os.WriteFile(titleFile, []byte(title), 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(titleFile)
+	if err := os.WriteFile(subtitleFile, []byte(subtitle), 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(subtitleFile)
+	font := "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+	fadeOut := duration.Seconds() - 0.4
+	if fadeOut < 0 {
+		fadeOut = 0
+	}
+	filter := fmt.Sprintf(
+		"[1:v]scale=-1:620[g];[0:v][g]overlay=(W-w)/2:170[bg];"+
+			"[bg]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=56:fontsize=42:fontcolor=0xf8fafc,"+
+			"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=118:fontsize=22:fontcolor=0x94a3b8,"+
+			"fade=t=in:st=0:d=0.4,fade=t=out:st=%.2f:d=0.4[v]",
+		font, titleFile, font, subtitleFile, fadeOut)
 	return runFFmpeg("", []string{
 		"-y", "-loglevel", "error",
-		"-i", videoPath,
+		"-f", "lavfi", "-i", fmt.Sprintf("color=c=0x0f1117:s=1440x900:r=25:d=%.3f", duration.Seconds()),
 		"-loop", "1", "-i", pngPath,
 		"-filter_complex", filter,
+		"-map", "[v]",
 		"-t", fmt.Sprintf("%.3f", duration.Seconds()),
 		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
 		outPath,
 	})
 }
 
-// VideoWindow converts wall-clock scene times to offsets in the raw recording.
-// VHS starts recording a little after the process starts, so timestamps are
-// shifted by calibration. crop is the wall-clock zero for subtitles.
-// VideoWindow maps the detected first content frame to the scene timeline.
-// Crop is the wall-clock zero for subtitles; start/end are offsets in the raw
-// recording, so VHS startup delay does not affect alignment.
+// ConcatVideos prepends intro to body.
+func ConcatVideos(intro, body, outPath string) error {
+	return runFFmpeg("", []string{
+		"-y", "-loglevel", "error",
+		"-i", intro, "-i", body,
+		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+		"-map", "[v]",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		outPath,
+	})
+}
+
+// VideoWindow maps the hidden-start recording to the scene timeline.
 func VideoWindow(tl *Timeline) (start, end time.Duration, crop time.Time, err error) {
 	if tl == nil || tl.Ready.IsZero() {
 		return 0, 0, time.Time{}, fmt.Errorf("timeline has no ready event")
@@ -130,6 +212,9 @@ func VideoWindow(tl *Timeline) (start, end time.Duration, crop time.Time, err er
 	return start, end, crop, nil
 }
 
+// ResolveVideoDir maps an exercise directory to its chapter-archived output
+// directory, preferring an explicit value, then CLAB_VIDEO_ROOT, then a
+// sibling vhs-video repository.
 func ResolveVideoDir(explicit, exerciseDir string) (string, error) {
 	if explicit != "" {
 		return filepath.Abs(explicit)

@@ -124,23 +124,35 @@ func TestVideoWindowAlignsCropWithReady(t *testing.T) {
 	}
 }
 
-func TestComposeMinimapArgs(t *testing.T) {
+func TestComposeOverlaysArgs(t *testing.T) {
 	_, args := captureFFmpeg(t)
-	hide := []MinimapInterval{
-		{Start: 68 * time.Second, End: 78*time.Second + 420*time.Millisecond},
+	overlays := []Overlay{
+		{PNG: "/v/a.png", Start: time.Second, End: 3 * time.Second, Width: 420, Opacity: 0.88, Border: true, Position: "bottom-right"},
+		{PNG: "/v/b.png", Start: 4 * time.Second, End: 6 * time.Second, Width: 300, Opacity: 0.7, Border: false, Position: "top-right"},
 	}
-	if err := ComposeMinimap("/v/in.mp4", "/v/topo.png", "/v/out.mp4", 420, 0.88, hide, 10*time.Second); err != nil {
+	if err := ComposeOverlays("/v/in.mp4", "/v/out.mp4", overlays, 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(*args, " ")
 	for _, want := range []string{
-		"scale=420",
-		"colorchannelmixer=aa=0.88",
-		"enable='not(between(t,68.000,78.420))'",
-		"-loop 1",
+		"scale=420", "pad=iw+4", "colorchannelmixer=aa=0.88",
+		"overlay=W-w-24:H-h-48:enable='between(t,1.000,3.000)'",
+		"scale=300", "overlay=W-w-24:24:enable='between(t,4.000,6.000)'",
+		"[outv]", "-t 10.000",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("args %q missing %q", joined, want)
 		}
+	}
+}
+
+func TestConcatVideosArgs(t *testing.T) {
+	_, args := captureFFmpeg(t)
+	if err := ConcatVideos("/v/intro.mp4", "/v/body.mp4", "/v/out.mp4"); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(*args, " ")
+	if !strings.Contains(joined, "[0:v][1:v]concat=n=2:v=1:a=0[v]") {
+		t.Fatalf("args = %q", joined)
 	}
 }
