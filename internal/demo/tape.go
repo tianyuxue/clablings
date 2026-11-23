@@ -14,6 +14,7 @@ func WriteTape(path, output, command string, plan Plan) error {
 		return err
 	}
 	wait := MaxTapeDuration(plan)
+	timeout := int((wait + 10*time.Second).Seconds())
 	data := fmt.Sprintf(`Output "%s"
 
 Set Shell "bash"
@@ -25,15 +26,16 @@ Set Padding 18
 Set Framerate 25
 Set WindowBar Colorful
 Set TypingSpeed 15ms
-Set WaitTimeout 60s
+Set WaitTimeout %ds
 
 Hide
-Type "clear; %s"
+Type "clear; %s; echo __CLAB_'DONE'__"
 Enter
 Wait+Screen /HOST/
 Show
-Sleep %s
-`, filepath.Base(output), command, formatVHSWait(wait))
+Wait+Screen /__CLAB_DONE__/
+Sleep 1s
+`, filepath.Base(output), timeout, command)
 	return os.WriteFile(path, []byte(data), 0o644)
 }
 

@@ -99,9 +99,10 @@ func TestWriteTapeUsesWorstCaseDuration(t *testing.T) {
 	if !strings.Contains(s, "Output \"raw.mp4\"") || !strings.Contains(s, "Set Width 1440") {
 		t.Fatalf("tape:\n%s", s)
 	}
-	want := formatVHSWait(MaxTapeDuration(plan))
-	if !strings.Contains(s, "Sleep "+want) {
-		t.Fatalf("tape missing Sleep %s:\n%s", want, s)
+	for _, want := range []string{"Wait+Screen /__CLAB_DONE__/", "__CLAB_'DONE'__", "Wait+Screen /HOST/"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("tape missing %q:\n%s", want, s)
+		}
 	}
 }
 

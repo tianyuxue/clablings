@@ -196,6 +196,11 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	timelinePath := filepath.Join(dir, base+".timeline.json")
 	tape := filepath.Join(dir, "."+base+".tape")
 
+	timingStart := time.Now()
+	step := func(name string) {
+		fmt.Fprintf(cmd.ErrOrStderr(), "[record] %-10s %.1fs\n", name, time.Since(timingStart).Seconds())
+		timingStart = time.Now()
+	}
 	// Prepare outside the recording so deploy and reset never reach the video.
 	prepare := exec.CommandContext(cmd.Context(), exe,
 		"--sudo", "demo", "--prepare-only",
@@ -207,6 +212,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 		return fmt.Errorf("prepare lab: %w", err)
 	}
 	removeDerived(ex.ChapterRef)
+	step("prepare")
 	if destroy {
 		// Cleanup must also happen when VHS, encoding or burning fails.
 		defer func() {
@@ -241,6 +247,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 		return fmt.Errorf("vhs: %w: %s", err, strings.TrimSpace(string(outputBytes)))
 	}
 
+	step("vhs")
 	timeline, err := demo.LoadTimeline(timelineTmp)
 	if err != nil {
 		return fmt.Errorf("read demo timeline: %w", err)
@@ -254,11 +261,13 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	if err := demo.EncodeSegment(raw, final, start, end); err != nil {
 		return err
 	}
+	step("encode")
 	if !noMinimap && plan.Video.MinimapEnabled() {
 		if err := composeMinimap(ex, plan, timeline, crop, final, end-start); err != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: minimap: %v\n", err)
 		}
 	}
+	step("minimap")
 	barColor := plan.Video.SubtitleBarColor()
 	if barColor == "auto" {
 		if c, err := demo.DetectBackgroundColor(final); err == nil {
@@ -277,6 +286,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 			introDur = d
 		}
 	}
+	step("intro")
 	timeline.IntroSeconds = introDur.Seconds()
 	timeline.SubtitleBarColor = barColor
 	if err := demo.SaveTimeline(timelinePath, timeline); err != nil {
@@ -291,6 +301,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 		return err
 	}
 	burned := filepath.Join(dir, base+"-zh.mp4")
+	step("subtitle")
 	if burn {
 		if err := demo.BurnSubtitles(final, srtPath, burned, barColor); err != nil {
 			return err
@@ -300,6 +311,10 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 		// matches this one.
 		_ = os.Remove(burned)
 	}
+	if burn {
+		step("burn")
+	}
+	step("total")
 	fmt.Fprintf(cmd.OutOrStdout(), "video: %s\nsubtitle: %s\n", final, srtPath)
 	fmt.Fprintf(cmd.OutOrStdout(), "re-render: clablings render %s --burn\n", ex.FullID())
 	return nil
@@ -544,20 +559,18 @@ func composeMinimap(ex *content.Exercise, plan demo.Plan, timeline *demo.Timelin
 		return pngPath, nil
 	}
 
-	var overlays []demo.Overlay
+	var maps []demo.MapWindow
 	for _, w := range windows {
 		png, err := render(w.Focus)
 		if err != nil {
 			return err
 		}
-		overlays = append(overlays, demo.Overlay{
-			PNG: png, Start: w.Start, End: w.End,
-			Width: plan.Video.MinimapWidth(), Opacity: plan.Video.MinimapOpacity(),
-			Border: plan.Video.MinimapBorder(), Position: plan.Video.MinimapPosition(),
-		})
+		maps = append(maps, demo.MapWindow{PNG: png, Start: w.Start, End: w.End})
 	}
 	tmp := final + ".map.mp4"
-	if err := demo.ComposeOverlays(final, tmp, overlays, duration); err != nil {
+	if err := demo.ComposeMinimapTrack(final, tmp, maps, duration,
+		plan.Video.MinimapWidth(), plan.Video.MinimapOpacity(),
+		plan.Video.MinimapBorder(), plan.Video.MinimapPosition()); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

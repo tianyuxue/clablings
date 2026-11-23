@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -53,7 +54,7 @@ func EncodeSegment(raw, out string, start, end time.Duration) error {
 		"-ss", fmt.Sprintf("%.3f", start.Seconds()),
 		"-i", raw,
 		"-t", fmt.Sprintf("%.3f", (end - start).Seconds()),
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
 		out,
 	})
 }
@@ -83,7 +84,7 @@ func BurnSubtitles(raw, srtPath, out, barColor string) error {
 		"-y", "-loglevel", "error",
 		"-i", raw,
 		"-vf", vf,
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
 		out,
 	})
 }
@@ -135,7 +136,7 @@ func ComposeOverlays(videoPath, outPath string, overlays []Overlay, duration tim
 		"-filter_complex", filter.String(),
 		"-map", "[outv]",
 		"-t", fmt.Sprintf("%.3f", duration.Seconds()),
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
 		outPath,
 	)
 	return runFFmpeg("", args)
@@ -190,7 +191,7 @@ func BuildIntro(pngPath, title, subtitle, outPath string, duration time.Duration
 		"-filter_complex", filter,
 		"-map", "[v]",
 		"-t", fmt.Sprintf("%.3f", duration.Seconds()),
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
 		outPath,
 	})
 }
@@ -202,7 +203,7 @@ func ConcatVideos(intro, body, outPath string) error {
 		"-i", intro, "-i", body,
 		"-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
 		"-map", "[v]",
-		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
 		outPath,
 	})
 }
@@ -300,4 +301,112 @@ func splitNonEmpty(s string) []string {
 		}
 	}
 	return out
+}
+
+// MapWindow is one minimap image and its visible interval.
+type MapWindow struct {
+	PNG   string
+	Start time.Duration
+	End   time.Duration
+}
+
+// ComposeMinimapTrack builds a transparent minimap track and overlays it once.
+// Chaining one overlay per scene is much slower because every layer is
+// re-evaluated for every frame.
+func ComposeMinimapTrack(bodyPath, outPath string, windows []MapWindow, duration time.Duration, width int, opacity float64, border bool, position string) error {
+	if len(windows) == 0 {
+		return nil
+	}
+	sort.Slice(windows, func(i, j int) bool { return windows[i].Start < windows[j].Start })
+	dir, err := os.MkdirTemp("", "clablings-map-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+
+	scaled := map[string]string{}
+	for _, w := range windows {
+		if _, ok := scaled[w.PNG]; ok {
+			continue
+		}
+		out := filepath.Join(dir, fmt.Sprintf("map-%d.png", len(scaled)))
+		filter := fmt.Sprintf("scale=%d:-1,format=rgba", width)
+		if border {
+			filter += ",pad=iw+4:ih+4:2:2:color=0x94a3b8@0.7"
+		}
+		filter += fmt.Sprintf(",colorchannelmixer=aa=%.2f", opacity)
+		if err := runFFmpeg("", []string{"-y", "-loglevel", "error", "-i", w.PNG, "-vf", filter, "-frames:v", "1", out}); err != nil {
+			return err
+		}
+		scaled[w.PNG] = out
+	}
+	first := scaled[windows[0].PNG]
+	f, err := os.Open(first)
+	if err != nil {
+		return err
+	}
+	cfg, err := png.DecodeConfig(f)
+	_ = f.Close()
+	if err != nil {
+		return err
+	}
+	transparent := filepath.Join(dir, "transparent.png")
+	if err := writeTransparentPNG(transparent, cfg.Width, cfg.Height); err != nil {
+		return err
+	}
+
+	var list strings.Builder
+	cursor := time.Duration(0)
+	add := func(path string, d time.Duration) {
+		if d <= 0 {
+			return
+		}
+		fmt.Fprintf(&list, "file '%s'\nduration %.3f\n", path, d.Seconds())
+	}
+	for _, w := range windows {
+		if w.Start > cursor {
+			add(transparent, w.Start-cursor)
+		}
+		end := w.End
+		if end > duration {
+			end = duration
+		}
+		add(scaled[w.PNG], end-w.Start)
+		cursor = end
+	}
+	if cursor < duration {
+		add(transparent, duration-cursor)
+	}
+	listPath := filepath.Join(dir, "list.txt")
+	if err := os.WriteFile(listPath, []byte(list.String()), 0o644); err != nil {
+		return err
+	}
+	track := filepath.Join(dir, "track.mov")
+	if err := runFFmpeg("", []string{
+		"-y", "-loglevel", "error",
+		"-f", "concat", "-safe", "0", "-i", listPath,
+		"-vf", "fps=25,format=rgba", "-c:v", "qtrle", "-pix_fmt", "rgba", track,
+	}); err != nil {
+		return err
+	}
+	x, y := overlayPosition(position)
+	filter := fmt.Sprintf("[0:v][1:v]overlay=x=%s:y=%s:format=auto", x, y)
+	return runFFmpeg("", []string{
+		"-y", "-loglevel", "error",
+		"-i", bodyPath, "-i", track,
+		"-filter_complex", filter,
+		"-t", fmt.Sprintf("%.3f", duration.Seconds()),
+		"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+		outPath,
+	})
+}
+
+func writeTransparentPNG(path string, w, h int) error {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, img)
 }
