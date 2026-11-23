@@ -1,6 +1,8 @@
 package demo
 
 import (
+	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +38,7 @@ func TestEncodeSegmentArgs(t *testing.T) {
 
 func TestBurnSubtitlesUsesCaptionBar(t *testing.T) {
 	dir, args := captureFFmpeg(t)
-	if err := BurnSubtitles("/a/raw.mp4", "/b/01_access.zh.srt", "/b/01_access-zh.mp4"); err != nil {
+	if err := BurnSubtitles("/a/raw.mp4", "/b/01_access.zh.srt", "/b/01_access-zh.mp4", "#171717"); err != nil {
 		t.Fatal(err)
 	}
 	if *dir != "/b" {
@@ -154,5 +156,18 @@ func TestConcatVideosArgs(t *testing.T) {
 	joined := strings.Join(*args, " ")
 	if !strings.Contains(joined, "[0:v][1:v]concat=n=2:v=1:a=0[v]") {
 		t.Fatalf("args = %q", joined)
+	}
+}
+
+func TestDominantColor(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 10, 10))
+	for y := 0; y < 10; y++ {
+		for x := 0; x < 10; x++ {
+			img.Set(x, y, color.RGBA{0x17, 0x17, 0x17, 0xff})
+		}
+	}
+	img.Set(0, 0, color.RGBA{255, 255, 255, 0xff})
+	if got := dominantColor(img); got != "#171717" {
+		t.Fatalf("dominant = %s", got)
 	}
 }

@@ -12,11 +12,12 @@ import (
 // timestamps are wall-clock so the recorder can align video, trimming, and
 // subtitles without hand-written timecodes.
 type Timeline struct {
-	Ready        time.Time     `json:"ready"`
-	Crop         time.Time     `json:"crop,omitempty"`
-	DemoFile     string        `json:"demo_file,omitempty"`
-	IntroSeconds float64       `json:"intro_seconds,omitempty"`
-	Scenes       []SceneTiming `json:"scenes"`
+	Ready            time.Time     `json:"ready"`
+	Crop             time.Time     `json:"crop,omitempty"`
+	DemoFile         string        `json:"demo_file,omitempty"`
+	IntroSeconds     float64       `json:"intro_seconds,omitempty"`
+	SubtitleBarColor string        `json:"subtitle_bar_color,omitempty"`
+	Scenes           []SceneTiming `json:"scenes"`
 }
 
 type SceneTiming struct {

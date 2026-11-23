@@ -259,6 +259,15 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: minimap: %v\n", err)
 		}
 	}
+	barColor := plan.Video.SubtitleBarColor()
+	if barColor == "auto" {
+		if c, err := demo.DetectBackgroundColor(final); err == nil {
+			barColor = c
+		} else {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: sample subtitle background: %v\n", err)
+			barColor = "#171717"
+		}
+	}
 	introDur := time.Duration(0)
 	if !noIntro && plan.Video.IntroEnabled() {
 		d, err := composeIntro(ex, plan, final)
@@ -269,6 +278,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 		}
 	}
 	timeline.IntroSeconds = introDur.Seconds()
+	timeline.SubtitleBarColor = barColor
 	if err := demo.SaveTimeline(timelinePath, timeline); err != nil {
 		return fmt.Errorf("save timeline: %w", err)
 	}
@@ -282,7 +292,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	}
 	burned := filepath.Join(dir, base+"-zh.mp4")
 	if burn {
-		if err := demo.BurnSubtitles(final, srtPath, burned); err != nil {
+		if err := demo.BurnSubtitles(final, srtPath, burned, barColor); err != nil {
 			return err
 		}
 	} else {
@@ -325,7 +335,8 @@ func newRenderCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			timeline, err := demo.LoadTimeline(filepath.Join(dir, ex.ID+".timeline.json"))
+			timelinePath := filepath.Join(dir, ex.ID+".timeline.json")
+			timeline, err := demo.LoadTimeline(timelinePath)
 			if err != nil {
 				return fmt.Errorf("load timeline: %w", err)
 			}
@@ -353,8 +364,17 @@ func newRenderCmd() *cobra.Command {
 				if _, err := os.Stat(raw); err != nil {
 					return fmt.Errorf("video %s not found; run clablings record first", raw)
 				}
+				barColor := timeline.SubtitleBarColor
+				if barColor == "" {
+					offset := 2*time.Second + time.Duration(timeline.IntroSeconds*float64(time.Second))
+					if c, err := demo.DetectBackgroundColorAt(raw, offset); err == nil {
+						barColor = c
+						timeline.SubtitleBarColor = c
+						_ = demo.SaveTimeline(timelinePath, timeline)
+					}
+				}
 				out := filepath.Join(dir, ex.ID+"-zh.mp4")
-				if err := demo.BurnSubtitles(raw, srtPath, out); err != nil {
+				if err := demo.BurnSubtitles(raw, srtPath, out, barColor); err != nil {
 					return err
 				}
 				fmt.Fprintf(cmd.OutOrStdout(), "video: %s\n", out)

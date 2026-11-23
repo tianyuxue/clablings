@@ -16,8 +16,13 @@ type Plan struct {
 // VideoPolicy is per-exercise presentation policy. Go supplies defaults;
 // content decides whether to use an intro, a minimap, and when to hide it.
 type VideoPolicy struct {
-	Intro   *IntroPolicy   `yaml:"intro,omitempty"`
-	Minimap *MinimapPolicy `yaml:"minimap,omitempty"`
+	Intro    *IntroPolicy    `yaml:"intro,omitempty"`
+	Minimap  *MinimapPolicy  `yaml:"minimap,omitempty"`
+	Subtitle *SubtitlePolicy `yaml:"subtitle,omitempty"`
+}
+
+type SubtitlePolicy struct {
+	BarColor string `yaml:"bar_color,omitempty"`
 }
 
 type IntroPolicy struct {
@@ -113,6 +118,10 @@ func Validate(p Plan) error {
 		if d, err := time.ParseDuration(p.Video.Intro.Duration); err != nil || d <= 0 {
 			return fmt.Errorf("invalid intro duration %q", p.Video.Intro.Duration)
 		}
+	}
+	if p.Video != nil && p.Video.Subtitle != nil && p.Video.Subtitle.BarColor != "" &&
+		p.Video.Subtitle.BarColor != "auto" && !validHexColor(p.Video.Subtitle.BarColor) {
+		return fmt.Errorf("invalid subtitle bar_color %q", p.Video.Subtitle.BarColor)
 	}
 	if p.Video != nil && p.Video.Minimap != nil {
 		if p.Video.Minimap.Opacity < 0 || p.Video.Minimap.Opacity > 1 {
@@ -235,4 +244,24 @@ func (p *VideoPolicy) HidesDuring(state string) bool {
 		}
 	}
 	return false
+}
+
+// SubtitleBarColor returns auto or an explicit #RRGGBB value.
+func (p *VideoPolicy) SubtitleBarColor() string {
+	if p == nil || p.Subtitle == nil || p.Subtitle.BarColor == "" {
+		return "auto"
+	}
+	return p.Subtitle.BarColor
+}
+
+func validHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for _, c := range s[1:] {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }

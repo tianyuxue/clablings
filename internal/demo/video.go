@@ -1,7 +1,10 @@
 package demo
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,7 +60,7 @@ func EncodeSegment(raw, out string, start, end time.Duration) error {
 
 // BurnSubtitles renders srt into a bottom caption bar on the already-trimmed
 // video. It is optional; subtitle text stays editable in the SRT file.
-func BurnSubtitles(raw, srtPath, out string) error {
+func BurnSubtitles(raw, srtPath, out, barColor string) error {
 	raw, err := filepath.Abs(raw)
 	if err != nil {
 		return err
@@ -67,12 +70,15 @@ func BurnSubtitles(raw, srtPath, out string) error {
 		return err
 	}
 	dir := filepath.Dir(srtPath)
-	// The bar continues VHS's default terminal background (#171717) so it does
-	// not read as a separate black frame. BorderStyle=1 draws only an outline.
-	style := "FontName=Noto Sans CJK SC,FontSize=9,PrimaryColour=&H00FFFFFF," +
-		"OutlineColour=&H80000000,BorderStyle=1,Outline=1,Shadow=0,MarginV=3,Alignment=2"
-	vf := fmt.Sprintf("pad=iw:ih+80:0:0:0x171717,subtitles=%s:fontsdir=/usr/share/fonts/opentype/noto:force_style='%s'",
-		filepath.Base(srtPath), style)
+	if barColor == "" {
+		barColor = "#171717"
+	}
+	// BorderStyle=1 draws only an outline; the bar color is sampled from the
+	// terminal background so it does not read as a separate black frame.
+	style := "FontName=Noto Sans CJK SC,FontSize=10,PrimaryColour=&H00FFFFFF," +
+		"OutlineColour=&H80000000,BorderStyle=1,Outline=1,Shadow=0,MarginV=2,Alignment=2"
+	vf := fmt.Sprintf("pad=iw:ih+80:0:0:0x%s,subtitles=%s:fontsdir=/usr/share/fonts/opentype/noto:force_style='%s'",
+		strings.TrimPrefix(barColor, "#"), filepath.Base(srtPath), style)
 	return runFFmpeg(dir, []string{
 		"-y", "-loglevel", "error",
 		"-i", raw,
@@ -234,4 +240,49 @@ func ResolveVideoDir(explicit, exerciseDir string) (string, error) {
 		return "", fmt.Errorf("video repository not found; pass --output-dir or set CLAB_VIDEO_ROOT")
 	}
 	return filepath.Join(videoRoot, chapter, exercise), nil
+}
+
+// DetectBackgroundColor samples a frame and returns its most common color.
+// Terminal UIs are dominated by their background, so the mode is a reliable
+// subtitle-bar color even when the VHS theme changes.
+func DetectBackgroundColor(videoPath string) (string, error) {
+	return DetectBackgroundColorAt(videoPath, 2*time.Second)
+}
+
+// DetectBackgroundColorAt samples at a specific offset, useful when the video
+// starts with an intro that has a different background.
+func DetectBackgroundColorAt(videoPath string, at time.Duration) (string, error) {
+	cmd := exec.Command("ffmpeg", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", at.Seconds()), "-i", videoPath,
+		"-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("sample background: %w", err)
+	}
+	img, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		return "", err
+	}
+	return dominantColor(img), nil
+}
+
+func dominantColor(img image.Image) string {
+	counts := map[uint32]int{}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA()
+			if a == 0 {
+				continue
+			}
+			counts[(r>>8)<<16|(g>>8)<<8|(bl>>8)]++
+		}
+	}
+	var best uint32
+	bestN := -1
+	for c, n := range counts {
+		if n > bestN {
+			best, bestN = c, n
+		}
+	}
+	return fmt.Sprintf("#%06x", best)
 }
