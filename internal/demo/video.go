@@ -85,7 +85,10 @@ func osMkdirAll(dir string) error { return os.MkdirAll(dir, 0o755) }
 // VideoWindow converts wall-clock scene times to offsets in the raw recording.
 // VHS starts recording a little after the process starts, so timestamps are
 // shifted by calibration. crop is the wall-clock zero for subtitles.
-func VideoWindow(tl *Timeline, t0 time.Time, calibration time.Duration) (start, end time.Duration, crop time.Time, err error) {
+// VideoWindow maps the detected first content frame to the scene timeline.
+// Crop is the wall-clock zero for subtitles; start/end are offsets in the raw
+// recording, so VHS startup delay does not affect alignment.
+func VideoWindow(tl *Timeline) (start, end time.Duration, crop time.Time, err error) {
 	if tl == nil || tl.Ready.IsZero() {
 		return 0, 0, time.Time{}, fmt.Errorf("timeline has no ready event")
 	}
@@ -93,21 +96,15 @@ func VideoWindow(tl *Timeline, t0 time.Time, calibration time.Duration) (start, 
 		return 0, 0, time.Time{}, fmt.Errorf("timeline has no scenes")
 	}
 	crop = tl.Ready
-	start = tl.Ready.Sub(t0) - calibration
-	if start < 0 {
-		start = 0
-	}
+	start = 0
 	last := tl.Scenes[len(tl.Scenes)-1].End
-	end = last.Sub(t0) - calibration + time.Second
+	end = start + last.Sub(tl.Ready) + time.Second
 	if end <= start {
 		return 0, 0, time.Time{}, fmt.Errorf("empty video window")
 	}
 	return start, end, crop, nil
 }
 
-// resolveVideoDir maps an exercise directory to its chapter-archived output
-// directory, preferring an explicit value, then CLAB_VIDEO_ROOT, then a
-// sibling vhs-video repository.
 func ResolveVideoDir(explicit, exerciseDir string) (string, error) {
 	if explicit != "" {
 		return filepath.Abs(explicit)

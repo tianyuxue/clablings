@@ -8,7 +8,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -233,7 +232,6 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	vhsCmd.Dir = filepath.Dir(tape)
 	vhsCmd.Stdin = cmd.InOrStdin()
 	vhsCmd.Env = append(os.Environ(), "CLABLINGS_DEMO_TIMELINE="+timelineTmp)
-	t0 := time.Now()
 	outputBytes, err := vhsCmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("vhs: %w: %s", err, strings.TrimSpace(string(outputBytes)))
@@ -243,7 +241,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	if err != nil {
 		return fmt.Errorf("read demo timeline: %w", err)
 	}
-	start, end, crop, err := demo.VideoWindow(timeline, t0, 400*time.Millisecond)
+	start, end, crop, err := demo.VideoWindow(timeline)
 	if err != nil {
 		return err
 	}

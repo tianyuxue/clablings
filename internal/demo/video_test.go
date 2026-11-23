@@ -109,17 +109,15 @@ func TestVideoWindowAlignsCropWithReady(t *testing.T) {
 		{ID: "a", Start: base, End: base.Add(2 * time.Second)},
 		{ID: "b", Start: base.Add(2 * time.Second), End: base.Add(4 * time.Second)},
 	}}
-	start, end, crop, err := VideoWindow(tl, base.Add(-time.Second), 400*time.Millisecond)
+	start, end, crop, err := VideoWindow(tl)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if start != 600*time.Millisecond {
+	if start != 0 {
 		t.Fatalf("start = %v", start)
 	}
-	// end = (ready+4s - (ready-1s)) - calibration + 1s tail
-	wantEnd := 5*time.Second - 400*time.Millisecond + time.Second
-	if end != wantEnd {
-		t.Fatalf("end = %v, want %v", end, wantEnd)
+	if end != 5*time.Second {
+		t.Fatalf("end = %v, want 5s", end)
 	}
 	if !crop.Equal(base) {
 		t.Fatalf("crop = %v", crop)

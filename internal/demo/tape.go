@@ -25,9 +25,13 @@ Set Padding 18
 Set Framerate 25
 Set WindowBar Colorful
 Set TypingSpeed 15ms
+Set WaitTimeout 60s
 
+Hide
 Type "clear; %s"
 Enter
+Wait+Screen /HOST/
+Show
 Sleep %s
 `, filepath.Base(output), command, formatVHSWait(wait))
 	return os.WriteFile(path, []byte(data), 0o644)

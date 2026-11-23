@@ -66,6 +66,8 @@ var allowedCommands = map[string]bool{
 	"session":      true,
 	"wait":         true,
 	"clear_screen": true,
+	"capture":      true,
+	"trace":        true,
 }
 
 // Validate checks that a plan only uses supported commands, has readable
