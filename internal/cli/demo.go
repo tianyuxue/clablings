@@ -196,6 +196,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	timelinePath := filepath.Join(dir, base+".timeline.json")
 	tape := filepath.Join(dir, "."+base+".tape")
 
+	recordStart := time.Now()
 	timingStart := time.Now()
 	step := func(name string) {
 		fmt.Fprintf(cmd.ErrOrStderr(), "[record] %-10s %.1fs\n", name, time.Since(timingStart).Seconds())
