@@ -90,6 +90,9 @@ scenes:
 {"version":1,"id":"8","command":"input","text":"ping -c 2 -W 1 10.0.10.2\n"}
 {"version":1,"id":"9","command":"screen"}
 {"version":1,"id":"10","command":"clear_screen"}
+{"version":1,"id":"11","command":"capture","action":"start","node":"sw1","interface":"eth2","text":"icmp"}
+{"version":1,"id":"12","command":"capture","action":"pause"}
+{"version":1,"id":"13","command":"trace","action":"start","text":"icmp"}
 ```
 
 - `session` 只聚焦已存在的会话，不隐式创建；会话由 `demo.yaml` 通过
@@ -99,6 +102,8 @@ scenes:
 - `screen`：返回当前会话可见文本，供 clablings 轮询等待命令结果。
 - `clear_screen`：同步清空当前会话的终端缓冲，不发 shell 命令；demo 在等待
   新输出前先清屏，避免匹配到上一条命令的旧文字。
+- `capture`：`start`/`pause`/`close`，按节点和接口唤起抓包面板。
+- `trace`：`start`/`stop`，按过滤器在拓扑上标记路径计数。
 - 事件：`session.opened`、`session.selected`、`session.input`。
 - TUI 退出时显式关闭所有会话，避免遗留 `docker exec` 进程。
 
@@ -154,7 +159,9 @@ ffmpeg 生成无字幕 MP4
   `--destroy`，否则销毁输出会进入成片。
 - VHS 启动本身有约 0.3–0.5 秒延迟，`crop` 里的 300ms 是固定校准值；字幕按
   场景边界，少量偏差可接受。
-- 片头命令段全部裁掉，成片第一帧是 TUI 拓扑页。
+- tape 使用 `Hide` 隐藏启动过程，等 TUI 出现 `HOST` 后再 `Show`；VHS 因此
+  不录制命令行，成片第一帧就是加载完成的拓扑页。
+- 片尾按最后场景 `end` 加 1 秒裁掉，不录 shell 提示符。
 - SRT 保留为独立文件，方便后续改字或重新压制。
 
 ### 6.3 隔离与输出位置
