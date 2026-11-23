@@ -620,14 +620,17 @@ func composeIntro(ex *content.Exercise, plan demo.Plan, final, backgroundColor s
 		return 0, err
 	}
 	defer os.RemoveAll(dir)
-	dotPath := filepath.Join(dir, "intro.dot")
-	pngPath := filepath.Join(dir, "intro.png")
-	dot := demo.BuildTopologyDOTStyledWithBackground(topo, nil, "TB", plan.Video.TopologyStyle(), "transparent")
-	if err := os.WriteFile(dotPath, []byte(dot), 0o644); err != nil {
-		return 0, err
-	}
-	if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
-		return 0, err
+	pngPath := ""
+	if plan.Video.IntroTopology() {
+		dotPath := filepath.Join(dir, "intro.dot")
+		pngPath = filepath.Join(dir, "intro.png")
+		dot := demo.BuildTopologyDOTStyledWithBackground(topo, nil, "TB", plan.Video.TopologyStyle(), "transparent")
+		if err := os.WriteFile(dotPath, []byte(dot), 0o644); err != nil {
+			return 0, err
+		}
+		if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
+			return 0, err
+		}
 	}
 	title := ex.Title
 	subtitle := ex.ChapterRef.ID + " / " + ex.ID

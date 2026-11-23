@@ -178,22 +178,34 @@ func BuildIntro(pngPath, title, subtitle, outPath string, duration time.Duration
 	if fadeOut < 0 {
 		fadeOut = 0
 	}
-	filter := fmt.Sprintf(
-		"[1:v]scale=-1:620[g];[0:v][g]overlay=(W-w)/2:170[bg];"+
-			"[bg]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=44:fontsize=42:fontcolor=0xf8fafc,"+
-			"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=104:fontsize=22:fontcolor=0x94a3b8,"+
-			"fade=t=in:st=0:d=0.4,fade=t=out:st=%.2f:d=0.4[v]",
-		font, titleFile, font, subtitleFile, fadeOut)
-	return runFFmpeg("", []string{
+	args := []string{
 		"-y", "-loglevel", "error",
 		"-f", "lavfi", "-i", fmt.Sprintf("color=c=0x%s:s=1440x900:r=25:d=%.3f", strings.TrimPrefix(backgroundColor, "#"), duration.Seconds()),
-		"-loop", "1", "-i", pngPath,
+	}
+	var filter string
+	if pngPath == "" {
+		filter = fmt.Sprintf(
+			"[0:v]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=360:fontsize=48:fontcolor=0xf8fafc,"+
+				"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=440:fontsize=24:fontcolor=0x94a3b8,"+
+				"fade=t=in:st=0:d=0.4,fade=t=out:st=%.2f:d=0.4[v]",
+			font, titleFile, font, subtitleFile, fadeOut)
+	} else {
+		args = append(args, "-loop", "1", "-i", pngPath)
+		filter = fmt.Sprintf(
+			"[1:v]scale=-1:620[g];[0:v][g]overlay=(W-w)/2:170[bg];"+
+				"[bg]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=44:fontsize=42:fontcolor=0xf8fafc,"+
+				"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=104:fontsize=22:fontcolor=0x94a3b8,"+
+				"fade=t=in:st=0:d=0.4,fade=t=out:st=%.2f:d=0.4[v]",
+			font, titleFile, font, subtitleFile, fadeOut)
+	}
+	args = append(args,
 		"-filter_complex", filter,
 		"-map", "[v]",
 		"-t", fmt.Sprintf("%.3f", duration.Seconds()),
 		"-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
 		outPath,
-	})
+	)
+	return runFFmpeg("", args)
 }
 
 // ConcatVideos prepends intro to body.

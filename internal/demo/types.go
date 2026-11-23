@@ -36,6 +36,7 @@ type IntroPolicy struct {
 	Title       string `yaml:"title,omitempty"`
 	Subtitle    string `yaml:"subtitle,omitempty"`
 	Description string `yaml:"description,omitempty"`
+	Topology    *bool  `yaml:"topology,omitempty"`
 }
 
 type MinimapPolicy struct {
@@ -297,4 +298,12 @@ func (p *VideoPolicy) TopologyStyle() string {
 		return "clab"
 	}
 	return p.Topology.Style
+}
+
+// IntroTopology controls whether the intro shows a topology graph.
+func (p *VideoPolicy) IntroTopology() bool {
+	if p == nil || p.Intro == nil {
+		return true
+	}
+	return boolValue(p.Intro.Topology, true)
 }
