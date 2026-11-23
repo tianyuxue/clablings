@@ -322,7 +322,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 }
 
 func newRenderCmd() *cobra.Command {
-	var root, outputDir string
+	var root, outputDir, inputVideo, outputVideo string
 	var burn bool
 	cmd := &cobra.Command{
 		Use:          "render [exercise-id]",
@@ -375,8 +375,14 @@ func newRenderCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "subtitle: %s\n", srtPath)
+			if inputVideo != "" && !burn {
+				return fmt.Errorf("--input requires --burn")
+			}
 			if burn {
-				raw := filepath.Join(dir, ex.ID+".mp4")
+				raw := inputVideo
+				if raw == "" {
+					raw = filepath.Join(dir, ex.ID+".mp4")
+				}
 				if _, err := os.Stat(raw); err != nil {
 					return fmt.Errorf("video %s not found; run clablings record first", raw)
 				}
@@ -389,7 +395,10 @@ func newRenderCmd() *cobra.Command {
 						_ = demo.SaveTimeline(timelinePath, timeline)
 					}
 				}
-				out := filepath.Join(dir, ex.ID+"-zh.mp4")
+				out := outputVideo
+				if out == "" {
+					out = filepath.Join(dir, ex.ID+"-zh.mp4")
+				}
 				if err := demo.BurnSubtitles(raw, srtPath, out, barColor); err != nil {
 					return err
 				}
@@ -401,6 +410,8 @@ func newRenderCmd() *cobra.Command {
 	cmd.Flags().StringVar(&root, "root", "", "library root (default: search upward for clablings.yaml)")
 	cmd.Flags().StringVar(&outputDir, "output-dir", "", "video directory (default: sibling vhs-video/<chapter>/<exercise>)")
 	cmd.Flags().BoolVar(&burn, "burn", false, "render a burned-in subtitle MP4")
+	cmd.Flags().StringVar(&inputVideo, "input", "", "video to burn (default: exercise clean master)")
+	cmd.Flags().StringVar(&outputVideo, "output", "", "output video path (default: <exercise>-zh.mp4)")
 	return cmd
 }
 

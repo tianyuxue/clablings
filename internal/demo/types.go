@@ -131,7 +131,7 @@ func Validate(p Plan) error {
 			seg := p.Video.IntroDuration() / time.Duration(len(lines))
 			for _, line := range lines {
 				chars := utf8.RuneCountInString(line)
-				if seg > 0 && float64(chars)/seg.Seconds() > 5 {
+				if seg > 0 && float64(chars)/seg.Seconds() > 5.5 {
 					return fmt.Errorf("intro caption %q is too fast (%.1f chars/s)", line, float64(chars)/seg.Seconds())
 				}
 			}
