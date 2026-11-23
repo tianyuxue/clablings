@@ -86,8 +86,9 @@ video:
     hide_during: [capture]
 ```
 
-- `intro`：全屏拓扑 + 标题 + 说明文字，竖向 Graphviz；拓扑用透明背景，
-  与采样到的终端背景融合。
+- `intro`：全屏拓扑 + 标题，竖向 Graphviz；拓扑用透明背景，与采样到的
+  终端背景融合。`description` 不画在画面上，而是生成 0 到片头结束的 SRT
+  字幕，方便后续按字幕配音。
 - `minimap`：右下角小地图；`hide_during` 引用语义状态，目前支持 `capture`。
 - `topology.style`：拓扑配色，支持 `clab`（默认）、`light`、`teal`、`classic`。
 - 场景可用 `topology.focus` 覆盖高亮节点；未写时从 `select`/`session`
