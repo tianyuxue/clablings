@@ -314,7 +314,7 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	if burn {
 		step("burn")
 	}
-	step("total")
+	fmt.Fprintf(cmd.ErrOrStderr(), "[record] total      %.1fs\n", time.Since(recordStart).Seconds())
 	fmt.Fprintf(cmd.OutOrStdout(), "video: %s\nsubtitle: %s\n", final, srtPath)
 	fmt.Fprintf(cmd.OutOrStdout(), "re-render: clablings render %s --burn\n", ex.FullID())
 	return nil
