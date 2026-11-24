@@ -43,7 +43,7 @@ func TestVideoPolicyDefaults(t *testing.T) {
 	if !p.IntroEnabled() || p.IntroDuration() != 4*time.Second {
 		t.Fatal("intro defaults")
 	}
-	if !p.MinimapEnabled() || p.MinimapWidth() != 420 || p.MinimapOpacity() != 0.88 || !p.MinimapBorder() {
+	if !p.MinimapEnabled() || p.MinimapWidth() != 600 || p.MinimapOpacity() != 0.88 || !p.MinimapBorder() {
 		t.Fatal("minimap defaults")
 	}
 	if p.MinimapPorts() != "focus" {

@@ -19,10 +19,10 @@ func WriteTape(path, output, command string, plan Plan) error {
 
 Set Shell "bash"
 Set FontFamily "DejaVu Sans Mono"
-Set FontSize 16
-Set Width 1440
-Set Height 900
-Set Padding 18
+Set FontSize 21
+Set Width 1920
+Set Height 1000
+Set Padding 24
 Set Framerate 25
 Set WindowBar Colorful
 Set TypingSpeed 15ms

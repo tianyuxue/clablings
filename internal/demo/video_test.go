@@ -52,6 +52,20 @@ func TestBurnSubtitlesUsesCaptionBar(t *testing.T) {
 	}
 }
 
+func TestBuildIntroUses1080pCanvas(t *testing.T) {
+	_, args := captureFFmpeg(t)
+	out := filepath.Join(t.TempDir(), "intro.mp4")
+	if err := BuildIntro("", "标题", "副标题", out, time.Second, "#171717"); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(*args, " ")
+	for _, want := range []string{"s=1920x1000", "fontsize=64", "y=400"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("args %q missing %q", joined, want)
+		}
+	}
+}
+
 func TestMaxTapeDurationCoversWaits(t *testing.T) {
 	plan := Plan{Scenes: []Scene{
 		{Hold: "2s", Steps: []Step{{Command: "select"}, {Command: "wait", Timeout: "3s"}}},
@@ -96,7 +110,8 @@ func TestWriteTapeUsesWorstCaseDuration(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(data)
-	if !strings.Contains(s, "Output \"raw.mp4\"") || !strings.Contains(s, "Set Width 1440") {
+	if !strings.Contains(s, "Output \"raw.mp4\"") || !strings.Contains(s, "Set Width 1920") ||
+		!strings.Contains(s, "Set Height 1000") || !strings.Contains(s, "Set FontSize 21") {
 		t.Fatalf("tape:\n%s", s)
 	}
 	for _, want := range []string{"Wait+Screen /__CLAB_DONE__/", "__CLAB_'DONE'__", "Wait+Screen /HOST/"} {

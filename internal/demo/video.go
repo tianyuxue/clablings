@@ -180,21 +180,21 @@ func BuildIntro(pngPath, title, subtitle, outPath string, duration time.Duration
 	}
 	args := []string{
 		"-y", "-loglevel", "error",
-		"-f", "lavfi", "-i", fmt.Sprintf("color=c=0x%s:s=1440x900:r=25:d=%.3f", strings.TrimPrefix(backgroundColor, "#"), duration.Seconds()),
+		"-f", "lavfi", "-i", fmt.Sprintf("color=c=0x%s:s=1920x1000:r=25:d=%.3f", strings.TrimPrefix(backgroundColor, "#"), duration.Seconds()),
 	}
 	var filter string
 	if pngPath == "" {
 		filter = fmt.Sprintf(
-			"[0:v]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=360:fontsize=48:fontcolor=0xf8fafc,"+
-				"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=440:fontsize=24:fontcolor=0x94a3b8,"+
+			"[0:v]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=400:fontsize=64:fontcolor=0xf8fafc,"+
+				"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=489:fontsize=32:fontcolor=0x94a3b8,"+
 				"fade=t=in:st=0:d=0.4,fade=t=out:st=%.2f:d=0.4[v]",
 			font, titleFile, font, subtitleFile, fadeOut)
 	} else {
 		args = append(args, "-loop", "1", "-i", pngPath)
 		filter = fmt.Sprintf(
-			"[1:v]scale=-1:620[g];[0:v][g]overlay=(W-w)/2:170[bg];"+
-				"[bg]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=44:fontsize=42:fontcolor=0xf8fafc,"+
-				"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=104:fontsize=22:fontcolor=0x94a3b8,"+
+			"[1:v]scale=-1:689[g];[0:v][g]overlay=(W-w)/2:189[bg];"+
+				"[bg]drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=49:fontsize=56:fontcolor=0xf8fafc,"+
+				"drawtext=fontfile=%s:textfile=%s:x=(w-text_w)/2:y=116:fontsize=29:fontcolor=0x94a3b8,"+
 				"fade=t=in:st=0:d=0.4,fade=t=out:st=%.2f:d=0.4[v]",
 			font, titleFile, font, subtitleFile, fadeOut)
 	}

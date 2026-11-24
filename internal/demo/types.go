@@ -249,7 +249,7 @@ func (p *VideoPolicy) MinimapPorts() string {
 
 func (p *VideoPolicy) MinimapWidth() int {
 	if p == nil || p.Minimap == nil || p.Minimap.Width <= 0 {
-		return 420
+		return 600
 	}
 	return p.Minimap.Width
 }
