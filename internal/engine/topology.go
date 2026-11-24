@@ -16,6 +16,7 @@ type TopoNode struct {
 	Name  string
 	Kind  string
 	Image string
+	Group string
 }
 
 // TopoLink is an undirected link between two endpoints.
@@ -39,6 +40,7 @@ type rawTopology struct {
 		Nodes map[string]struct {
 			Kind  string `yaml:"kind"`
 			Image string `yaml:"image"`
+			Group string `yaml:"group"`
 		} `yaml:"nodes"`
 		Links []struct {
 			Endpoints []string `yaml:"endpoints"`
@@ -67,7 +69,7 @@ func ParseTopology(path string) (*Topology, error) {
 	sort.Strings(nodeNames)
 	for _, name := range nodeNames {
 		n := raw.Topology.Nodes[name]
-		t.Nodes = append(t.Nodes, TopoNode{Name: name, Kind: n.Kind, Image: n.Image})
+		t.Nodes = append(t.Nodes, TopoNode{Name: name, Kind: n.Kind, Image: n.Image, Group: n.Group})
 	}
 	for i, l := range raw.Topology.Links {
 		if len(l.Endpoints) != 2 {

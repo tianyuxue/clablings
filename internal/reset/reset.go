@@ -32,6 +32,9 @@ type Options struct {
 	Engine    Engine
 	Git       GitCheckout
 	Rebuilder Rebuilder // may be nil
+	// SkipGit avoids git checkout during Fast reset. Demo recording uses it so
+	// it never rewrites the learner's git index or discards uncommitted edits.
+	SkipGit bool
 }
 
 // Resetter performs fast/hard reset.
@@ -51,8 +54,10 @@ func New(opts Options) *Resetter {
 func (r *Resetter) Fast(ctx context.Context, ex *content.Exercise) error {
 	ctx, cancel := context.WithTimeout(ctx, exerciseTimeout(ex))
 	defer cancel()
-	if err := r.checkoutFiles(ctx, ex); err != nil {
-		return err
+	if !r.opts.SkipGit {
+		if err := r.checkoutFiles(ctx, ex); err != nil {
+			return err
+		}
 	}
 	if ex.Type == content.TypeCodeImplement {
 		if r.opts.Rebuilder == nil {
@@ -79,8 +84,10 @@ func (r *Resetter) Hard(ctx context.Context, ex *content.Exercise) error {
 	if err := r.opts.Engine.Redeploy(ctx, ex.ChapterRef); err != nil {
 		return err
 	}
-	if err := r.checkoutFiles(ctx, ex); err != nil {
-		return err
+	if !r.opts.SkipGit {
+		if err := r.checkoutFiles(ctx, ex); err != nil {
+			return err
+		}
 	}
 	if ex.Type == content.TypeCodeImplement {
 		if r.opts.Rebuilder == nil {

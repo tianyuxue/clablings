@@ -1,0 +1,105 @@
+package demo
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tianyuxue/clablings/internal/engine"
+)
+
+func TestBuildTopologyDOTGroupsAndLinks(t *testing.T) {
+	dot := BuildTopologyDOT(&engine.Topology{
+		Nodes: []engine.TopoNode{
+			{Name: "h1", Group: "host"},
+			{Name: "sw1", Group: "switch"},
+		},
+		Links: []engine.TopoLink{{A: "h1", B: "sw1"}},
+	})
+	for _, want := range []string{
+		`fillcolor="#0284c7"`,
+		`"sw1" [color="#38bdf8", shape=hexagon`,
+		`"h1" -- "sw1"`,
+		`rankdir=LR`,
+	} {
+		if !strings.Contains(dot, want) {
+			t.Fatalf("dot missing %q:\n%s", want, dot)
+		}
+	}
+}
+
+func TestMinimapHiddenIntervals(t *testing.T) {
+	base := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
+	plan := Plan{Scenes: []Scene{
+		{ID: "before", Steps: []Step{{Command: "select"}}},
+		{ID: "capture", Steps: []Step{{Command: "choose", Action: "filter:icmp"}}},
+		{ID: "capture-close", Steps: []Step{{Command: "capture", Action: "close"}}},
+		{ID: "after", Steps: []Step{{Command: "tab"}}},
+	}}
+	tl := &Timeline{Ready: base, Scenes: []SceneTiming{
+		{ID: "before", Start: base, End: base.Add(2 * time.Second)},
+		{ID: "capture", Start: base.Add(2 * time.Second), End: base.Add(5 * time.Second)},
+		{ID: "capture-close", Start: base.Add(5 * time.Second), End: base.Add(7 * time.Second)},
+		{ID: "after", Start: base.Add(7 * time.Second), End: base.Add(9 * time.Second)},
+	}}
+	got := MinimapHiddenIntervals(plan, tl, base)
+	if len(got) != 1 || got[0].Start != 2*time.Second || got[0].End != 7*time.Second {
+		t.Fatalf("intervals = %#v", got)
+	}
+}
+
+func TestMinimapHiddenIntervalsEmptyWithoutCapture(t *testing.T) {
+	plan := Plan{Scenes: []Scene{{ID: "a"}}}
+	tl := &Timeline{Scenes: []SceneTiming{{ID: "a", Start: time.Unix(0, 0), End: time.Unix(1, 0)}}}
+	if got := MinimapHiddenIntervals(plan, tl, time.Unix(0, 0)); len(got) != 0 {
+		t.Fatalf("intervals = %#v", got)
+	}
+}
+
+func TestBuildTopologyDOTHighlightsFocus(t *testing.T) {
+	topo := &engine.Topology{
+		Nodes: []engine.TopoNode{{Name: "h1", Group: "host"}, {Name: "sw1", Group: "switch"}},
+		Links: []engine.TopoLink{{A: "h1", B: "sw1"}},
+	}
+	dot := BuildTopologyDOTWithOptions(topo, []string{"h1", "sw1"}, "TB")
+	if !strings.Contains(dot, `"h1" [color="#f472b6"`) {
+		t.Fatalf("node highlight missing:\n%s", dot)
+	}
+	if !strings.Contains(dot, `"h1" -- "sw1" [color="#f472b6"`) {
+		t.Fatalf("edge highlight missing:\n%s", dot)
+	}
+	if !strings.Contains(dot, "rankdir=TB") {
+		t.Fatalf("direction missing:\n%s", dot)
+	}
+}
+
+func TestSceneFocusExplicitAndDerived(t *testing.T) {
+	topo := &engine.Topology{
+		Nodes: []engine.TopoNode{{Name: "h2"}, {Name: "sw1"}},
+		Links: []engine.TopoLink{{A: "sw1", PortA: "eth2", B: "h2", PortB: "eth1"}},
+	}
+	explicit := Scene{Topology: &TopologyHint{Focus: []string{"h2", "h2", "sw1"}}}
+	if got := SceneFocus(explicit, topo); len(got) != 2 || got[0] != "h2" {
+		t.Fatalf("explicit = %#v", got)
+	}
+	derived := Scene{Steps: []Step{{Command: "select", Node: "sw1", Interface: "eth2"}}}
+	got := SceneFocus(derived, topo)
+	if len(got) != 2 || got[0] != "sw1" || got[1] != "h2" {
+		t.Fatalf("derived = %#v", got)
+	}
+}
+
+func TestSceneWindowsSkipHiddenCapture(t *testing.T) {
+	base := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
+	plan := Plan{Scenes: []Scene{{ID: "a"}, {ID: "b"}, {ID: "c"}}}
+	tl := &Timeline{Scenes: []SceneTiming{
+		{ID: "a", Start: base, End: base.Add(2 * time.Second)},
+		{ID: "b", Start: base.Add(2 * time.Second), End: base.Add(5 * time.Second)},
+		{ID: "c", Start: base.Add(5 * time.Second), End: base.Add(7 * time.Second)},
+	}}
+	hide := []MinimapInterval{{Start: 2 * time.Second, End: 5 * time.Second}}
+	got := SceneWindows(plan, tl, base, hide, nil)
+	if len(got) != 2 || got[0].Start != 0 || got[1].Start != 5*time.Second {
+		t.Fatalf("windows = %#v", got)
+	}
+}

@@ -1,0 +1,274 @@
+package demo
+
+import (
+	"fmt"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/tianyuxue/clablings/internal/engine"
+)
+
+// MinimapInterval is a video-time range where the topology minimap is hidden.
+type MinimapInterval struct {
+	Start time.Duration
+	End   time.Duration
+}
+
+type topologyPalette struct {
+	Background   string
+	HostFill     string
+	HostBorder   string
+	SwitchFill   string
+	SwitchBorder string
+	RouterFill   string
+	RouterBorder string
+	Link         string
+	Font         string
+	Highlight    string
+}
+
+var topologyPalettes = map[string]topologyPalette{
+	"clab": {
+		Background: "#0b1220", HostFill: "#0284c7", HostBorder: "#7dd3fc",
+		SwitchFill: "#075985", SwitchBorder: "#38bdf8",
+		RouterFill: "#0f766e", RouterBorder: "#5eead4",
+		Link: "#475569", Font: "#f8fafc", Highlight: "#f472b6",
+	},
+	"light": {
+		Background: "#f8fafc", HostFill: "#dbeafe", HostBorder: "#0386d2",
+		SwitchFill: "#e0f2fe", SwitchBorder: "#0386d2",
+		RouterFill: "#ccfbf1", RouterBorder: "#0f766e",
+		Link: "#bae6fd", Font: "#0f172a", Highlight: "#e11d48",
+	},
+	"teal": {
+		Background: "#111827", HostFill: "#0f766e", HostBorder: "#5eead4",
+		SwitchFill: "#b45309", SwitchBorder: "#fcd34d",
+		RouterFill: "#4338ca", RouterBorder: "#a5b4fc",
+		Link: "#64748b", Font: "#f8fafc", Highlight: "#fb7185",
+	},
+	"classic": {
+		Background: "#0f1117", HostFill: "#1d4ed8", HostBorder: "#334155",
+		SwitchFill: "#7c3aed", SwitchBorder: "#334155",
+		RouterFill: "#0f766e", RouterBorder: "#334155",
+		Link: "#64748b", Font: "#f8fafc", Highlight: "#ff5f87",
+	},
+}
+
+func topologyPaletteFor(name string) topologyPalette {
+	if p, ok := topologyPalettes[name]; ok {
+		return p
+	}
+	return topologyPalettes["clab"]
+}
+
+// BuildTopologyDOT renders the parsed topology with the default clab palette.
+func BuildTopologyDOT(topo *engine.Topology) string {
+	return BuildTopologyDOTStyled(topo, nil, "LR", "clab")
+}
+
+// BuildTopologyDOTWithOptions keeps the original signature for tests and
+// callers that do not need a custom palette.
+func BuildTopologyDOTWithOptions(topo *engine.Topology, focus []string, rankdir string) string {
+	return BuildTopologyDOTStyled(topo, focus, rankdir, "clab")
+}
+
+// BuildTopologyDOTStyled renders a topology with a named palette and optional
+// node/edge highlighting. rankdir is LR for the minimap, TB for the intro.
+func BuildTopologyDOTStyled(topo *engine.Topology, focus []string, rankdir, style string) string {
+	return BuildTopologyDOTStyledWithBackground(topo, focus, rankdir, style, "")
+}
+
+// BuildTopologyDOTStyledWithBackground overrides the graph background, e.g.
+// "transparent" for the intro so it blends with the sampled terminal color.
+func BuildTopologyDOTStyledWithBackground(topo *engine.Topology, focus []string, rankdir, style, background string) string {
+	if rankdir == "" {
+		rankdir = "LR"
+	}
+	p := topologyPaletteFor(style)
+	if background != "" {
+		p.Background = background
+	}
+	focused := map[string]bool{}
+	for _, name := range focus {
+		focused[name] = true
+	}
+	var b strings.Builder
+	b.WriteString("graph \"topology\" {\n")
+	fmt.Fprintf(&b, "  graph [rankdir=%s, bgcolor=%q, pad=\"0.35\", nodesep=\"0.40\", ranksep=\"0.55\", margin=0];\n", rankdir, p.Background)
+	fmt.Fprintf(&b, "  node [shape=box, style=\"rounded,filled\", fontcolor=%q, fontname=\"Noto Sans CJK SC\", fontsize=20, color=%q, penwidth=1.4, margin=\"0.20,0.12\", height=0.55];\n", p.Font, p.HostBorder)
+	fmt.Fprintf(&b, "  edge [color=%q, penwidth=1.8];\n", p.Link)
+	for _, n := range topo.Nodes {
+		fill := p.HostFill
+		shape := ""
+		border := p.HostBorder
+		switch strings.ToLower(n.Group) {
+		case "switch":
+			fill, shape, border = p.SwitchFill, "shape=hexagon, height=0.75, ", p.SwitchBorder
+		case "router":
+			fill, shape, border = p.RouterFill, "shape=diamond, height=0.85, ", p.RouterBorder
+		}
+		highlight := ""
+		if focused[n.Name] {
+			highlight = fmt.Sprintf(`color=%q, penwidth=3, `, p.Highlight)
+		} else {
+			highlight = fmt.Sprintf(`color=%q, `, border)
+		}
+		fmt.Fprintf(&b, "  %s [%s%sfillcolor=%q];\n", dotQuote(n.Name), highlight, shape, fill)
+	}
+	for _, l := range topo.Links {
+		if focused[l.A] && focused[l.B] {
+			fmt.Fprintf(&b, "  %s -- %s [color=%q, penwidth=3];\n", dotQuote(l.A), dotQuote(l.B), p.Highlight)
+			continue
+		}
+		fmt.Fprintf(&b, "  %s -- %s;\n", dotQuote(l.A), dotQuote(l.B))
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
+func dotQuote(s string) string {
+	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+}
+
+// RenderTopologyPNG renders a DOT file with Graphviz.
+func RenderTopologyPNG(dotPath, pngPath string) error {
+	cmd := exec.Command("dot", "-Tpng", "-Gdpi=180", "-o", pngPath, dotPath)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("graphviz: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// MinimapHiddenIntervals returns capture-pane intervals in video time. The
+// minimap fades out while a capture pane is open so it never covers packets.
+func MinimapHiddenIntervals(plan Plan, tl *Timeline, crop time.Time) []MinimapInterval {
+	steps := map[string][]Step{}
+	for _, scene := range plan.Scenes {
+		steps[scene.ID] = scene.Steps
+	}
+	var out []MinimapInterval
+	var open time.Time
+	for _, scene := range tl.Scenes {
+		for _, step := range steps[scene.ID] {
+			switch {
+			case step.Command == "capture" && step.Action == "start":
+				open = scene.Start
+			case step.Command == "choose" && strings.HasPrefix(step.Action, "filter:"):
+				// Capture is started by picking a filter from Interface Actions.
+				open = scene.Start
+			case step.Command == "capture" && step.Action == "close":
+				if !open.IsZero() {
+					out = append(out, MinimapInterval{
+						Start: maxDuration(0, open.Sub(crop)),
+						End:   maxDuration(0, scene.End.Sub(crop)),
+					})
+					open = time.Time{}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func maxDuration(a, b time.Duration) time.Duration {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// SceneFocus returns the topology nodes a scene should highlight: explicit
+// scene.topology.focus wins; otherwise the last selected/session node and the
+// peer of a selected interface.
+func SceneFocus(scene Scene, topo *engine.Topology) []string {
+	if scene.Topology != nil && len(scene.Topology.Focus) > 0 {
+		return dedupeStrings(scene.Topology.Focus)
+	}
+	var focus []string
+	for _, step := range scene.Steps {
+		if step.Node == "" {
+			continue
+		}
+		focus = append(focus, step.Node)
+		if step.Interface != "" {
+			if peer := linkPeer(topo, step.Node, step.Interface); peer != "" {
+				focus = append(focus, peer)
+			}
+		}
+	}
+	return dedupeStrings(focus)
+}
+
+func linkPeer(topo *engine.Topology, node, iface string) string {
+	if topo == nil {
+		return ""
+	}
+	for _, l := range topo.Links {
+		if l.A == node && l.PortA == iface {
+			return l.B
+		}
+		if l.B == node && l.PortB == iface {
+			return l.A
+		}
+	}
+	return ""
+}
+
+func dedupeStrings(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+// SceneWindow is one interval where a minimap variant is visible.
+type SceneWindow struct {
+	Start time.Duration
+	End   time.Duration
+	Focus []string
+}
+
+// SceneWindows maps scene timing to focus variants, skipping intervals where
+// the policy hides the minimap.
+func SceneWindows(plan Plan, tl *Timeline, crop time.Time, hide []MinimapInterval, topo *engine.Topology) []SceneWindow {
+	scenes := map[string]Scene{}
+	for _, s := range plan.Scenes {
+		scenes[s.ID] = s
+	}
+	var out []SceneWindow
+	for _, timing := range tl.Scenes {
+		start := timing.Start.Sub(crop)
+		end := timing.End.Sub(crop)
+		if start < 0 {
+			start = 0
+		}
+		if end <= start || hiddenInterval(start, end, hide) {
+			continue
+		}
+		scene := scenes[timing.ID]
+		out = append(out, SceneWindow{Start: start, End: end, Focus: SceneFocus(scene, topo)})
+	}
+	return out
+}
+
+func hiddenInterval(start, end time.Duration, hide []MinimapInterval) bool {
+	for _, iv := range hide {
+		if start < iv.End && end > iv.Start {
+			return true
+		}
+	}
+	return false
+}
+
+// TopologyBackground returns the palette background for intro composition.
+func TopologyBackground(style string) string {
+	return topologyPaletteFor(style).Background
+}

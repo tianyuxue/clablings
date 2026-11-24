@@ -2,11 +2,14 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/tianyuxue/clablings/internal/content"
+	"github.com/tianyuxue/clablings/internal/demo"
 	"github.com/tianyuxue/clablings/internal/engine"
 )
 
@@ -102,6 +105,28 @@ func lintLibrary(root string) ([]string, error) {
 				if a.Wait != "" {
 					if d, err := time.ParseDuration(a.Wait); err != nil || d < 0 {
 						problems = append(problems, fmt.Sprintf("%s: assertion %d has invalid wait %q", ex.FullID(), i+1, a.Wait))
+					}
+				}
+			}
+			demoPath := filepath.Join(ex.Dir, "demo.yaml")
+			if _, statErr := os.Stat(demoPath); statErr == nil {
+				plan, loadErr := demo.Load(demoPath)
+				if loadErr != nil {
+					problems = append(problems, fmt.Sprintf("%s: demo.yaml: %v", ex.FullID(), loadErr))
+				} else {
+					for _, scene := range plan.Scenes {
+						for _, step := range scene.Steps {
+							if step.Node != "" && nodes != nil && !nodes[step.Node] {
+								problems = append(problems, fmt.Sprintf("%s: demo scene %s references unknown node %q", ex.FullID(), scene.ID, step.Node))
+							}
+						}
+						if scene.Topology != nil && nodes != nil {
+							for _, name := range scene.Topology.Focus {
+								if !nodes[name] {
+									problems = append(problems, fmt.Sprintf("%s: demo scene %s focus references unknown node %q", ex.FullID(), scene.ID, name))
+								}
+							}
+						}
 					}
 				}
 			}
