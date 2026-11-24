@@ -2,6 +2,7 @@ package demo
 
 import (
 	"fmt"
+	"html"
 	"os/exec"
 	"strings"
 	"time"
@@ -16,16 +17,20 @@ type MinimapInterval struct {
 }
 
 type topologyPalette struct {
-	Background   string
-	HostFill     string
-	HostBorder   string
-	SwitchFill   string
-	SwitchBorder string
-	RouterFill   string
-	RouterBorder string
-	Link         string
-	Font         string
-	Highlight    string
+	Background    string
+	HostFill      string
+	HostBorder    string
+	SwitchFill    string
+	SwitchBorder  string
+	RouterFill    string
+	RouterBorder  string
+	Link          string
+	Font          string
+	Highlight     string
+	PortFill      string
+	PortFont      string
+	PortFocusFill string
+	PortFocusFont string
 }
 
 var topologyPalettes = map[string]topologyPalette{
@@ -34,24 +39,32 @@ var topologyPalettes = map[string]topologyPalette{
 		SwitchFill: "#075985", SwitchBorder: "#38bdf8",
 		RouterFill: "#0f766e", RouterBorder: "#5eead4",
 		Link: "#475569", Font: "#f8fafc", Highlight: "#f472b6",
+		PortFill: "#075985", PortFont: "#bae6fd",
+		PortFocusFill: "#9d174d", PortFocusFont: "#fbcfe8",
 	},
 	"light": {
 		Background: "#f8fafc", HostFill: "#dbeafe", HostBorder: "#0386d2",
 		SwitchFill: "#e0f2fe", SwitchBorder: "#0386d2",
 		RouterFill: "#ccfbf1", RouterBorder: "#0f766e",
 		Link: "#bae6fd", Font: "#0f172a", Highlight: "#e11d48",
+		PortFill: "#e0f2fe", PortFont: "#0369a1",
+		PortFocusFill: "#e11d48", PortFocusFont: "#ffffff",
 	},
 	"teal": {
 		Background: "#111827", HostFill: "#0f766e", HostBorder: "#5eead4",
 		SwitchFill: "#b45309", SwitchBorder: "#fcd34d",
 		RouterFill: "#4338ca", RouterBorder: "#a5b4fc",
 		Link: "#64748b", Font: "#f8fafc", Highlight: "#fb7185",
+		PortFill: "#115e59", PortFont: "#99f6e4",
+		PortFocusFill: "#9f1239", PortFocusFont: "#ffe4e6",
 	},
 	"classic": {
 		Background: "#0f1117", HostFill: "#1d4ed8", HostBorder: "#334155",
 		SwitchFill: "#7c3aed", SwitchBorder: "#334155",
 		RouterFill: "#0f766e", RouterBorder: "#334155",
 		Link: "#64748b", Font: "#f8fafc", Highlight: "#ff5f87",
+		PortFill: "#1e293b", PortFont: "#cbd5e1",
+		PortFocusFill: "#be123c", PortFocusFont: "#ffe4e6",
 	},
 }
 
@@ -82,6 +95,14 @@ func BuildTopologyDOTStyled(topo *engine.Topology, focus []string, rankdir, styl
 // BuildTopologyDOTStyledWithBackground overrides the graph background, e.g.
 // "transparent" for the intro so it blends with the sampled terminal color.
 func BuildTopologyDOTStyledWithBackground(topo *engine.Topology, focus []string, rankdir, style, background string) string {
+	return BuildTopologyDOTWithPorts(topo, focus, rankdir, style, background, "none")
+}
+
+// BuildTopologyDOTWithPorts renders a topology with optional interface labels.
+// ports is "none", "focus" (links where both endpoints are focused), or "all".
+// Labels are drawn on switch/router endpoints so host eth1 badges do not
+// duplicate the same information.
+func BuildTopologyDOTWithPorts(topo *engine.Topology, focus []string, rankdir, style, background, ports string) string {
 	if rankdir == "" {
 		rankdir = "LR"
 	}
@@ -93,6 +114,10 @@ func BuildTopologyDOTStyledWithBackground(topo *engine.Topology, focus []string,
 	for _, name := range focus {
 		focused[name] = true
 	}
+	groups := map[string]string{}
+	for _, n := range topo.Nodes {
+		groups[n.Name] = strings.ToLower(n.Group)
+	}
 	var b strings.Builder
 	b.WriteString("graph \"topology\" {\n")
 	fmt.Fprintf(&b, "  graph [rankdir=%s, bgcolor=%q, pad=\"0.35\", nodesep=\"0.40\", ranksep=\"0.55\", margin=0];\n", rankdir, p.Background)
@@ -102,7 +127,7 @@ func BuildTopologyDOTStyledWithBackground(topo *engine.Topology, focus []string,
 		fill := p.HostFill
 		shape := ""
 		border := p.HostBorder
-		switch strings.ToLower(n.Group) {
+		switch groups[n.Name] {
 		case "switch":
 			fill, shape, border = p.SwitchFill, "shape=hexagon, height=0.75, ", p.SwitchBorder
 		case "router":
@@ -117,14 +142,55 @@ func BuildTopologyDOTStyledWithBackground(topo *engine.Topology, focus []string,
 		fmt.Fprintf(&b, "  %s [%s%sfillcolor=%q];\n", dotQuote(n.Name), highlight, shape, fill)
 	}
 	for _, l := range topo.Links {
-		if focused[l.A] && focused[l.B] {
-			fmt.Fprintf(&b, "  %s -- %s [color=%q, penwidth=3];\n", dotQuote(l.A), dotQuote(l.B), p.Highlight)
+		highlighted := focused[l.A] && focused[l.B]
+		withPorts := ports == "all" || (ports == "focus" && highlighted)
+		if !withPorts {
+			if highlighted {
+				fmt.Fprintf(&b, "  %s -- %s [color=%q, penwidth=3];\n", dotQuote(l.A), dotQuote(l.B), p.Highlight)
+			} else {
+				fmt.Fprintf(&b, "  %s -- %s;\n", dotQuote(l.A), dotQuote(l.B))
+			}
 			continue
 		}
-		fmt.Fprintf(&b, "  %s -- %s;\n", dotQuote(l.A), dotQuote(l.B))
+		attrs := []string{}
+		if highlighted {
+			attrs = append(attrs, fmt.Sprintf("color=%q", p.Highlight), "penwidth=3")
+		} else {
+			attrs = append(attrs, fmt.Sprintf("color=%q", p.Link), "penwidth=1.8")
+		}
+		tailNet := isNetworkGroup(groups[l.A])
+		headNet := isNetworkGroup(groups[l.B])
+		labelBoth := !tailNet && !headNet
+		labelled := false
+		if (tailNet || labelBoth) && l.PortA != "" {
+			attrs = append(attrs, "taillabel="+portLabel(l.PortA, highlighted, p))
+			labelled = true
+		}
+		if (headNet || labelBoth) && l.PortB != "" {
+			attrs = append(attrs, "headlabel="+portLabel(l.PortB, highlighted, p))
+			labelled = true
+		}
+		if labelled {
+			attrs = append(attrs, `labeldistance="1.3"`)
+		}
+		fmt.Fprintf(&b, "  %s -- %s [%s];\n", dotQuote(l.A), dotQuote(l.B), strings.Join(attrs, ", "))
 	}
 	b.WriteString("}\n")
 	return b.String()
+}
+
+func isNetworkGroup(group string) bool {
+	return group == "switch" || group == "router"
+}
+
+func portLabel(text string, focused bool, p topologyPalette) string {
+	fill, font := p.PortFill, p.PortFont
+	if focused {
+		fill, font = p.PortFocusFill, p.PortFocusFont
+	}
+	return fmt.Sprintf(
+		`<<TABLE BORDER="0" CELLBORDER="0" CELLPADDING="1" BGCOLOR=%q><TR><TD><FONT COLOR=%q POINT-SIZE="12">%s</FONT></TD></TR></TABLE>>`,
+		fill, font, html.EscapeString(text))
 }
 
 func dotQuote(s string) string {

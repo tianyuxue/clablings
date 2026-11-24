@@ -46,8 +46,28 @@ func TestVideoPolicyDefaults(t *testing.T) {
 	if !p.MinimapEnabled() || p.MinimapWidth() != 420 || p.MinimapOpacity() != 0.88 || !p.MinimapBorder() {
 		t.Fatal("minimap defaults")
 	}
+	if p.MinimapPorts() != "focus" {
+		t.Fatalf("minimap ports default = %q", p.MinimapPorts())
+	}
 	if !p.HidesDuring("capture") {
 		t.Fatal("capture should hide by default")
+	}
+}
+
+func TestValidateMinimapPorts(t *testing.T) {
+	plan := Plan{
+		Version: 1,
+		Video:   &VideoPolicy{Minimap: &MinimapPolicy{Ports: "bogus"}},
+		Scenes:  []Scene{{ID: "a", Hold: "1s"}},
+	}
+	if err := Validate(plan); err == nil || !strings.Contains(err.Error(), "minimap ports") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, ports := range []string{"", "focus", "all", "none"} {
+		plan.Video.Minimap.Ports = ports
+		if err := Validate(plan); err != nil {
+			t.Fatalf("ports %q: %v", ports, err)
+		}
 	}
 }
 

@@ -73,6 +73,62 @@ func TestBuildTopologyDOTHighlightsFocus(t *testing.T) {
 	}
 }
 
+func TestBuildTopologyDOTPortLabelsFocus(t *testing.T) {
+	topo := &engine.Topology{
+		Nodes: []engine.TopoNode{
+			{Name: "h1", Group: "host"},
+			{Name: "h2", Group: "host"},
+			{Name: "sw1", Group: "switch"},
+			{Name: "sw2", Group: "switch"},
+		},
+		Links: []engine.TopoLink{
+			{A: "h1", PortA: "eth1", B: "sw1", PortB: "eth1"},
+			{A: "h2", PortA: "eth1", B: "sw1", PortB: "eth2"},
+			{A: "sw1", PortA: "eth3", B: "sw2", PortB: "eth1"},
+		},
+	}
+	dot := BuildTopologyDOTWithPorts(topo, []string{"h1", "sw1"}, "LR", "clab", "", "focus")
+	if !strings.Contains(dot, "headlabel=<<TABLE") || !strings.Contains(dot, ">eth1</FONT>") {
+		t.Fatalf("switch-side port label missing:\n%s", dot)
+	}
+	for _, absent := range []string{">eth2</FONT>", ">eth3</FONT>"} {
+		if strings.Contains(dot, absent) {
+			t.Fatalf("unfocused link label %q present:\n%s", absent, dot)
+		}
+	}
+}
+
+func TestBuildTopologyDOTPortLabelsAll(t *testing.T) {
+	topo := &engine.Topology{
+		Nodes: []engine.TopoNode{
+			{Name: "h1", Group: "host"},
+			{Name: "sw1", Group: "switch"},
+			{Name: "sw2", Group: "switch"},
+		},
+		Links: []engine.TopoLink{
+			{A: "h1", PortA: "eth1", B: "sw1", PortB: "eth1"},
+			{A: "sw1", PortA: "eth3", B: "sw2", PortB: "eth1"},
+		},
+	}
+	dot := BuildTopologyDOTWithPorts(topo, nil, "LR", "clab", "", "all")
+	for _, want := range []string{">eth1</FONT>", ">eth3</FONT>"} {
+		if !strings.Contains(dot, want) {
+			t.Fatalf("port label %q missing:\n%s", want, dot)
+		}
+	}
+}
+
+func TestBuildTopologyDOTPortLabelsDefaultOff(t *testing.T) {
+	topo := &engine.Topology{
+		Nodes: []engine.TopoNode{{Name: "h1", Group: "host"}, {Name: "sw1", Group: "switch"}},
+		Links: []engine.TopoLink{{A: "h1", PortA: "eth1", B: "sw1", PortB: "eth1"}},
+	}
+	dot := BuildTopologyDOT(topo)
+	if strings.Contains(dot, "taillabel") || strings.Contains(dot, "headlabel") {
+		t.Fatalf("default DOT should not contain port labels:\n%s", dot)
+	}
+}
+
 func TestSceneFocusExplicitAndDerived(t *testing.T) {
 	topo := &engine.Topology{
 		Nodes: []engine.TopoNode{{Name: "h2"}, {Name: "sw1"}},

@@ -46,6 +46,9 @@ type MinimapPolicy struct {
 	Opacity    float64  `yaml:"opacity,omitempty"`
 	Border     *bool    `yaml:"border,omitempty"`
 	HideDuring []string `yaml:"hide_during,omitempty"`
+	// Ports controls interface labels: "focus" (default) labels links on the
+	// focused path, "all" labels every link, "none" hides them.
+	Ports string `yaml:"ports,omitempty"`
 }
 
 type Scene struct {
@@ -161,6 +164,11 @@ func Validate(p Plan) error {
 		default:
 			return fmt.Errorf("invalid minimap position %q", p.Video.Minimap.Position)
 		}
+		switch p.Video.Minimap.Ports {
+		case "", "focus", "all", "none":
+		default:
+			return fmt.Errorf("invalid minimap ports %q", p.Video.Minimap.Ports)
+		}
 		for _, state := range p.Video.Minimap.HideDuring {
 			if state != "capture" {
 				return fmt.Errorf("unsupported minimap hide state %q", state)
@@ -230,6 +238,13 @@ func (p *VideoPolicy) IntroDuration() time.Duration {
 
 func (p *VideoPolicy) MinimapEnabled() bool {
 	return p == nil || p.Minimap == nil || boolValue(p.Minimap.Enabled, true)
+}
+
+func (p *VideoPolicy) MinimapPorts() string {
+	if p == nil || p.Minimap == nil || p.Minimap.Ports == "" {
+		return "focus"
+	}
+	return p.Minimap.Ports
 }
 
 func (p *VideoPolicy) MinimapWidth() int {

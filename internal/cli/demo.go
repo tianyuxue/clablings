@@ -577,7 +577,7 @@ func composeMinimap(ex *content.Exercise, plan demo.Plan, timeline *demo.Timelin
 		}
 		dotPath := filepath.Join(dir, fmt.Sprintf("map-%d.dot", len(variants)))
 		pngPath := filepath.Join(dir, fmt.Sprintf("map-%d.png", len(variants)))
-		if err := os.WriteFile(dotPath, []byte(demo.BuildTopologyDOTStyled(topo, focus, "LR", plan.Video.TopologyStyle())), 0o644); err != nil {
+		if err := os.WriteFile(dotPath, []byte(demo.BuildTopologyDOTWithPorts(topo, focus, "LR", plan.Video.TopologyStyle(), "", plan.Video.MinimapPorts())), 0o644); err != nil {
 			return "", err
 		}
 		if err := demo.RenderTopologyPNG(dotPath, pngPath); err != nil {
