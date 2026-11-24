@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -106,6 +107,11 @@ func (r *Runner) Run(ctx context.Context) error {
 					stopTUI(cmd, client)
 					return fmt.Errorf("scene %s input: %w", scene.ID, err)
 				}
+				if strings.HasSuffix(step.Text, "\n") {
+					// Give the shell time to execute and redraw its prompt
+					// before the next command starts typing.
+					time.Sleep(250 * time.Millisecond)
+				}
 				continue
 			}
 			id++
@@ -116,6 +122,11 @@ func (r *Runner) Run(ctx context.Context) error {
 			}); err != nil {
 				stopTUI(cmd, client)
 				return fmt.Errorf("scene %s step %d: %w", scene.ID, id, err)
+			}
+			if step.Command == "clear_screen" {
+				// Let the shell redraw its prompt before typing the next
+				// command; otherwise the first characters can overwrite it.
+				time.Sleep(300 * time.Millisecond)
 			}
 		}
 		if d := scene.HoldDuration(); d > 0 {
