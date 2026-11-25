@@ -65,3 +65,28 @@ func TestBuildSRTIncludesIntroCues(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildVoiceSRTAddsPauses(t *testing.T) {
+	base := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	plan := Plan{Scenes: []Scene{{
+		ID: "a", Caption: "先看主机 h1：地址正常，\n接口也是 UP。",
+	}}}
+	tl := &Timeline{Scenes: []SceneTiming{{ID: "a", Start: base, End: base.Add(2 * time.Second)}}}
+	got := BuildVoiceSRT(plan, tl, base)
+	if !strings.Contains(got, "先看主机 h1。地址正常，接口也是 UP。") {
+		t.Fatalf("voice srt = %s", got)
+	}
+}
+
+func TestBuildVoiceSRTUsesSpeechOverride(t *testing.T) {
+	base := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	plan := Plan{Scenes: []Scene{{
+		ID: "a", Caption: "先看主机 h1：地址正常。",
+		Speech: "先看主机 h1。地址正常。",
+	}}}
+	tl := &Timeline{Scenes: []SceneTiming{{ID: "a", Start: base, End: base.Add(2 * time.Second)}}}
+	got := BuildVoiceSRT(plan, tl, base)
+	if !strings.Contains(got, "先看主机 h1。地址正常。") {
+		t.Fatalf("voice srt = %s", got)
+	}
+}

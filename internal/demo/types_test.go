@@ -104,3 +104,21 @@ scenes:
 		t.Fatal("hide_during empty should not hide")
 	}
 }
+
+func TestValidateSpeechKeepsCaptionWords(t *testing.T) {
+	plan := Plan{
+		Version: 1,
+		Scenes: []Scene{{
+			ID: "a", Caption: "先看主机 h1：地址正常。",
+			Speech: "先看主机 h1。地址正常。",
+			Hold:   "3s",
+		}},
+	}
+	if err := Validate(plan); err != nil {
+		t.Fatalf("punctuation-only speech should pass: %v", err)
+	}
+	plan.Scenes[0].Speech = "先看主机 h2。地址正常。"
+	if err := Validate(plan); err == nil || !strings.Contains(err.Error(), "speech") {
+		t.Fatalf("changed words should fail: %v", err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -52,9 +53,12 @@ type MinimapPolicy struct {
 }
 
 type Scene struct {
-	ID       string        `yaml:"id"`
-	Title    string        `yaml:"title"`
-	Caption  string        `yaml:"caption"`
+	ID      string `yaml:"id"`
+	Title   string `yaml:"title"`
+	Caption string `yaml:"caption"`
+	// Speech optionally overrides punctuation for TTS. Its words must match
+	// Caption; only punctuation and whitespace may differ.
+	Speech   string        `yaml:"speech,omitempty"`
 	Steps    []Step        `yaml:"steps"`
 	Hold     string        `yaml:"hold"`
 	Topology *TopologyHint `yaml:"topology,omitempty"`
@@ -183,6 +187,9 @@ func Validate(p Plan) error {
 		}
 		if strings.Contains(scene.Caption, "-->") || strings.Contains(scene.Caption, "\n\n") {
 			return fmt.Errorf("scene %s: caption contains SRT-breaking text", scene.ID)
+		}
+		if scene.Speech != "" && !sameSpeechText(scene.Caption, scene.Speech) {
+			return fmt.Errorf("scene %s: speech must keep the caption words; only punctuation may differ", scene.ID)
 		}
 		if scene.Caption != "" {
 			hold := scene.HoldDuration()
@@ -323,4 +330,19 @@ func (p *VideoPolicy) IntroTopology() bool {
 		return true
 	}
 	return boolValue(p.Intro.Topology, true)
+}
+
+// sameSpeechText compares text after dropping punctuation and whitespace, so
+// a speech override can change pauses but not wording.
+func sameSpeechText(caption, speech string) bool {
+	return speechKey(caption) == speechKey(speech)
+}
+
+func speechKey(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) {
+			return -1
+		}
+		return r
+	}, text)
 }

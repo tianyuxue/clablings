@@ -301,6 +301,10 @@ func runRecord(cmd *cobra.Command, root string, ex *content.Exercise, plan demo.
 	if err := os.WriteFile(srtPath, []byte(srt), 0o644); err != nil {
 		return err
 	}
+	voiceSrtPath := filepath.Join(dir, base+".voice.srt")
+	if err := os.WriteFile(voiceSrtPath, []byte(demo.BuildVoiceSRT(plan, timeline, srtCrop)), 0o644); err != nil {
+		return err
+	}
 	burned := filepath.Join(dir, base+"-zh.mp4")
 	step("subtitle")
 	if burn {
@@ -388,7 +392,11 @@ func newRenderCmd() *cobra.Command {
 			if err := os.WriteFile(srtPath, []byte(srt), 0o644); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "subtitle: %s\n", srtPath)
+			voiceSrtPath := filepath.Join(dir, ex.ID+".voice.srt")
+			if err := os.WriteFile(voiceSrtPath, []byte(demo.BuildVoiceSRT(plan, timeline, crop)), 0o644); err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "subtitle: %s\nvoice script: %s\n", srtPath, voiceSrtPath)
 			if inputVideo != "" && !burn {
 				return fmt.Errorf("--input requires --burn")
 			}
