@@ -63,6 +63,8 @@ type Scene struct {
 // TopologyHint controls minimap highlighting for a scene.
 type TopologyHint struct {
 	Focus []string `yaml:"focus"`
+	// Labels lists explicit node:interface ports to label and highlight.
+	Labels []string `yaml:"labels,omitempty"`
 }
 
 type Step struct {

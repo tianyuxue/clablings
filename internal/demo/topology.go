@@ -103,6 +103,11 @@ func BuildTopologyDOTStyledWithBackground(topo *engine.Topology, focus []string,
 // Labels are drawn on switch/router endpoints so host eth1 badges do not
 // duplicate the same information.
 func BuildTopologyDOTWithPorts(topo *engine.Topology, focus []string, rankdir, style, background, ports string) string {
+	return BuildTopologyDOTWithPortsAndLabels(topo, focus, nil, rankdir, style, background, ports)
+}
+
+// BuildTopologyDOTWithPortsAndLabels adds explicit node:interface labels.
+func BuildTopologyDOTWithPortsAndLabels(topo *engine.Topology, focus, labels []string, rankdir, style, background, ports string) string {
 	if rankdir == "" {
 		rankdir = "LR"
 	}
@@ -113,6 +118,17 @@ func BuildTopologyDOTWithPorts(topo *engine.Topology, focus []string, rankdir, s
 	focused := map[string]bool{}
 	for _, name := range focus {
 		focused[name] = true
+	}
+	explicit := map[string]map[string]bool{}
+	for _, label := range labels {
+		node, iface, ok := strings.Cut(label, ":")
+		if !ok || node == "" || iface == "" {
+			continue
+		}
+		if explicit[node] == nil {
+			explicit[node] = map[string]bool{}
+		}
+		explicit[node][iface] = true
 	}
 	groups := map[string]string{}
 	for _, n := range topo.Nodes {
@@ -142,8 +158,11 @@ func BuildTopologyDOTWithPorts(topo *engine.Topology, focus []string, rankdir, s
 		fmt.Fprintf(&b, "  %s [%s%sfillcolor=%q];\n", dotQuote(n.Name), highlight, shape, fill)
 	}
 	for _, l := range topo.Links {
-		highlighted := focused[l.A] && focused[l.B]
-		withPorts := ports == "all" || (ports == "focus" && highlighted)
+		tailExplicit := explicit[l.A][l.PortA]
+		headExplicit := explicit[l.B][l.PortB]
+		explicitLink := tailExplicit || headExplicit
+		highlighted := (focused[l.A] && focused[l.B]) || explicitLink
+		withPorts := ports == "all" || (ports == "focus" && (focused[l.A] && focused[l.B])) || explicitLink
 		if !withPorts {
 			if highlighted {
 				fmt.Fprintf(&b, "  %s -- %s [color=%q, penwidth=3];\n", dotQuote(l.A), dotQuote(l.B), p.Highlight)
@@ -162,13 +181,24 @@ func BuildTopologyDOTWithPorts(topo *engine.Topology, focus []string, rankdir, s
 		headNet := isNetworkGroup(groups[l.B])
 		labelBoth := !tailNet && !headNet
 		labelled := false
-		if (tailNet || labelBoth) && l.PortA != "" {
-			attrs = append(attrs, "taillabel="+portLabel(l.PortA, highlighted, p))
-			labelled = true
-		}
-		if (headNet || labelBoth) && l.PortB != "" {
-			attrs = append(attrs, "headlabel="+portLabel(l.PortB, highlighted, p))
-			labelled = true
+		if explicitLink {
+			if tailExplicit && l.PortA != "" {
+				attrs = append(attrs, "taillabel="+portLabel(l.PortA, highlighted, p))
+				labelled = true
+			}
+			if headExplicit && l.PortB != "" {
+				attrs = append(attrs, "headlabel="+portLabel(l.PortB, highlighted, p))
+				labelled = true
+			}
+		} else {
+			if (tailNet || labelBoth) && l.PortA != "" {
+				attrs = append(attrs, "taillabel="+portLabel(l.PortA, highlighted, p))
+				labelled = true
+			}
+			if (headNet || labelBoth) && l.PortB != "" {
+				attrs = append(attrs, "headlabel="+portLabel(l.PortB, highlighted, p))
+				labelled = true
+			}
 		}
 		if labelled {
 			attrs = append(attrs, `labeldistance="1.3"`)
@@ -267,6 +297,14 @@ func SceneFocus(scene Scene, topo *engine.Topology) []string {
 	return dedupeStrings(focus)
 }
 
+// SceneLabels returns explicit node:interface ports to label on the minimap.
+func SceneLabels(scene Scene) []string {
+	if scene.Topology == nil || len(scene.Topology.Labels) == 0 {
+		return nil
+	}
+	return dedupeStrings(scene.Topology.Labels)
+}
+
 func linkPeer(topo *engine.Topology, node, iface string) string {
 	if topo == nil {
 		return ""
@@ -297,9 +335,10 @@ func dedupeStrings(in []string) []string {
 
 // SceneWindow is one interval where a minimap variant is visible.
 type SceneWindow struct {
-	Start time.Duration
-	End   time.Duration
-	Focus []string
+	Start  time.Duration
+	End    time.Duration
+	Focus  []string
+	Labels []string
 }
 
 // SceneWindows maps scene timing to focus variants, skipping intervals where
@@ -320,7 +359,7 @@ func SceneWindows(plan Plan, tl *Timeline, crop time.Time, hide []MinimapInterva
 			continue
 		}
 		scene := scenes[timing.ID]
-		out = append(out, SceneWindow{Start: start, End: end, Focus: SceneFocus(scene, topo)})
+		out = append(out, SceneWindow{Start: start, End: end, Focus: SceneFocus(scene, topo), Labels: SceneLabels(scene)})
 	}
 	return out
 }

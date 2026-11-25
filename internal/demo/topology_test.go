@@ -118,6 +118,40 @@ func TestBuildTopologyDOTPortLabelsAll(t *testing.T) {
 	}
 }
 
+func TestBuildTopologyDOTExplicitHostLabel(t *testing.T) {
+	topo := &engine.Topology{
+		Nodes: []engine.TopoNode{{Name: "h1", Group: "host"}, {Name: "sw1", Group: "switch"}},
+		Links: []engine.TopoLink{{A: "h1", PortA: "eth1", B: "sw1", PortB: "eth1"}},
+	}
+	dot := BuildTopologyDOTWithPortsAndLabels(topo, []string{"h1"}, []string{"h1:eth1"}, "LR", "clab", "", "focus")
+	if !strings.Contains(dot, "taillabel=<<TABLE") || !strings.Contains(dot, ">eth1</FONT>") {
+		t.Fatalf("host-side label missing:\n%s", dot)
+	}
+	if strings.Contains(dot, "headlabel") {
+		t.Fatalf("unexpected switch-side label:\n%s", dot)
+	}
+}
+
+func TestBuildTopologyDOTExplicitSwitchLabels(t *testing.T) {
+	topo := &engine.Topology{
+		Nodes: []engine.TopoNode{
+			{Name: "h1", Group: "host"},
+			{Name: "sw1", Group: "switch"},
+			{Name: "sw2", Group: "switch"},
+		},
+		Links: []engine.TopoLink{
+			{A: "h1", PortA: "eth1", B: "sw1", PortB: "eth1"},
+			{A: "sw1", PortA: "eth3", B: "sw2", PortB: "eth1"},
+		},
+	}
+	dot := BuildTopologyDOTWithPortsAndLabels(topo, []string{"sw1"}, []string{"sw1:eth1", "sw1:eth3"}, "LR", "clab", "", "focus")
+	for _, want := range []string{">eth1</FONT>", ">eth3</FONT>", "headlabel=<<TABLE", "taillabel=<<TABLE"} {
+		if !strings.Contains(dot, want) {
+			t.Fatalf("label %q missing:\n%s", want, dot)
+		}
+	}
+}
+
 func TestBuildTopologyDOTPortLabelsDefaultOff(t *testing.T) {
 	topo := &engine.Topology{
 		Nodes: []engine.TopoNode{{Name: "h1", Group: "host"}, {Name: "sw1", Group: "switch"}},
