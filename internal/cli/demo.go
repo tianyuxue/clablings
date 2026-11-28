@@ -562,6 +562,7 @@ func composeMinimap(ex *content.Exercise, plan demo.Plan, timeline *demo.Timelin
 	if err != nil {
 		return err
 	}
+	topo = demo.WithoutNodes(topo, plan.Video.MinimapHideNodes())
 	dir, err := os.MkdirTemp("", "clablings-minimap-")
 	if err != nil {
 		return err

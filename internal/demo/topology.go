@@ -58,6 +58,14 @@ var topologyPalettes = map[string]topologyPalette{
 		PortFill: "#115e59", PortFont: "#99f6e4",
 		PortFocusFill: "#9f1239", PortFocusFont: "#ffe4e6",
 	},
+	"native": {
+		Background: "#171717", HostFill: "#12181D", HostBorder: "#4E9FE0",
+		SwitchFill: "#12181D", SwitchBorder: "#4EC9B0",
+		RouterFill: "#12181D", RouterBorder: "#E8B44A",
+		Link: "#3A4149", Font: "#F2F4F7", Highlight: "#E8B44A",
+		PortFill: "#12181D", PortFont: "#8B98A5",
+		PortFocusFill: "#E8B44A", PortFocusFont: "#171717",
+	},
 	"classic": {
 		Background: "#0f1117", HostFill: "#1d4ed8", HostBorder: "#334155",
 		SwitchFill: "#7c3aed", SwitchBorder: "#334155",
@@ -73,6 +81,30 @@ func topologyPaletteFor(name string) topologyPalette {
 		return p
 	}
 	return topologyPalettes["clab"]
+}
+
+// WithoutNodes returns a copy of the topology without the given nodes and
+// any link touching them.
+func WithoutNodes(topo *engine.Topology, hide []string) *engine.Topology {
+	if topo == nil || len(hide) == 0 {
+		return topo
+	}
+	hidden := make(map[string]bool, len(hide))
+	for _, name := range hide {
+		hidden[name] = true
+	}
+	out := &engine.Topology{Name: topo.Name}
+	for _, node := range topo.Nodes {
+		if !hidden[node.Name] {
+			out.Nodes = append(out.Nodes, node)
+		}
+	}
+	for _, link := range topo.Links {
+		if !hidden[link.A] && !hidden[link.B] {
+			out.Links = append(out.Links, link)
+		}
+	}
+	return out
 }
 
 // BuildTopologyDOT renders the parsed topology with the default clab palette.

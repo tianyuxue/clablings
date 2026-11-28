@@ -50,6 +50,8 @@ type MinimapPolicy struct {
 	// Ports controls interface labels: "focus" (default) labels links on the
 	// focused path, "all" labels every link, "none" hides them.
 	Ports string `yaml:"ports,omitempty"`
+	// HideNodes removes nodes (and their links) from the minimap.
+	HideNodes []string `yaml:"hide_nodes,omitempty"`
 }
 
 type Scene struct {
@@ -149,7 +151,7 @@ func Validate(p Plan) error {
 	}
 	if p.Video != nil && p.Video.Topology != nil {
 		switch p.Video.Topology.Style {
-		case "", "clab", "light", "teal", "classic":
+		case "", "clab", "light", "teal", "classic", "native":
 		default:
 			return fmt.Errorf("invalid topology style %q", p.Video.Topology.Style)
 		}
@@ -314,6 +316,14 @@ func validHexColor(s string) bool {
 		}
 	}
 	return true
+}
+
+// MinimapHideNodes returns nodes hidden from the minimap.
+func (p *VideoPolicy) MinimapHideNodes() []string {
+	if p == nil || p.Minimap == nil {
+		return nil
+	}
+	return p.Minimap.HideNodes
 }
 
 // TopologyStyle returns the topology palette name, defaulting to clab.
