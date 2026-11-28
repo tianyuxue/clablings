@@ -109,6 +109,12 @@ func (p Plan) Duration() time.Duration {
 	return total
 }
 
+// demoCaptionCharsPerSecond bounds how much caption text a demo scene may hold
+// per second of hold. Demo captions are spoken by TTS (roughly 6-8 chars/s at
+// normal voice speed), so the window has to track the audio rather than a
+// silent-reading pace.
+const demoCaptionCharsPerSecond = 8
+
 var allowedCommands = map[string]bool{
 	"select":       true,
 	"open":         true,
@@ -199,8 +205,12 @@ func Validate(p Plan) error {
 				return fmt.Errorf("scene %s: caption requires a positive hold", scene.ID)
 			}
 			chars := utf8.RuneCountInString(strings.ReplaceAll(scene.Caption, "\n", ""))
-			if rate := float64(chars) / hold.Seconds(); rate > 5 {
-				return fmt.Errorf("scene %s: reading speed %.1f chars/s exceeds 5", scene.ID, rate)
+			// Demo captions are voiced by TTS and the subtitle window tracks the
+			// audio, so a hold that only satisfies a silent-reading pace leaves
+			// seconds of dead air after every action. 8 chars/s leaves room for
+			// the voice while still rejecting genuinely overlong captions.
+			if rate := float64(chars) / hold.Seconds(); rate > demoCaptionCharsPerSecond {
+				return fmt.Errorf("scene %s: reading speed %.1f chars/s exceeds %d", scene.ID, rate, demoCaptionCharsPerSecond)
 			}
 		}
 		for _, step := range scene.Steps {
