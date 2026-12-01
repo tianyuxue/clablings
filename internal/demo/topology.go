@@ -195,9 +195,17 @@ func BuildTopologyDOTWithPortsAndLabels(topo *engine.Topology, focus, labels []s
 		border := p.HostBorder
 		switch groups[n.Name] {
 		case "switch":
-			fill, shape, border = p.SwitchFill, "shape=hexagon, height=0.75, ", p.SwitchBorder
+			fill, border = p.SwitchFill, p.SwitchBorder
+			if !p.Print {
+				shape = "shape=hexagon, height=0.75, "
+			}
 		case "router":
-			fill, shape, border = p.RouterFill, "shape=diamond, height=0.85, ", p.RouterBorder
+			fill, border = p.RouterFill, p.RouterBorder
+			if p.Print {
+				shape = "shape=circle, height=0.85, "
+			} else {
+				shape = "shape=diamond, height=0.85, "
+			}
 		}
 		highlight := ""
 		if focused[n.Name] {
