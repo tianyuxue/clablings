@@ -31,6 +31,11 @@ type topologyPalette struct {
 	PortFont      string
 	PortFocusFill string
 	PortFocusFont string
+
+	// Print switches the minimap to the video's print language: hairline
+	// outlines, no fill, and a serif face. Empty FontName keeps the default.
+	Print    bool
+	FontName string
 }
 
 var topologyPalettes = map[string]topologyPalette{
@@ -65,6 +70,7 @@ var topologyPalettes = map[string]topologyPalette{
 		Link: "#3A4149", Font: "#F2F4F7", Highlight: "#E8B44A",
 		PortFill: "#12181D", PortFont: "#8B98A5",
 		PortFocusFill: "#E8B44A", PortFocusFont: "#171717",
+		Print: true, FontName: "Noto Serif CJK SC",
 	},
 	"classic": {
 		Background: "#0f1117", HostFill: "#1d4ed8", HostBorder: "#334155",
@@ -169,8 +175,20 @@ func BuildTopologyDOTWithPortsAndLabels(topo *engine.Topology, focus, labels []s
 	var b strings.Builder
 	b.WriteString("graph \"topology\" {\n")
 	fmt.Fprintf(&b, "  graph [rankdir=%s, bgcolor=%q, pad=\"0.35\", nodesep=\"0.40\", ranksep=\"0.55\", margin=0];\n", rankdir, p.Background)
-	fmt.Fprintf(&b, "  node [shape=box, style=\"rounded,filled\", fontcolor=%q, fontname=\"Noto Sans CJK SC\", fontsize=20, color=%q, penwidth=1.4, margin=\"0.20,0.12\", height=0.55];\n", p.Font, p.HostBorder)
-	fmt.Fprintf(&b, "  edge [color=%q, penwidth=1.8];\n", p.Link)
+	fontName := "Noto Sans CJK SC"
+	nodeStyle := "rounded,filled"
+	nodePen := 1.4
+	edgePen := 1.8
+	if p.Print {
+		if p.FontName != "" {
+			fontName = p.FontName
+		}
+		nodeStyle = "rounded"
+		nodePen = 1.2
+		edgePen = 1.2
+	}
+	fmt.Fprintf(&b, "  node [shape=box, style=%q, fontcolor=%q, fontname=%q, fontsize=20, color=%q, penwidth=%.1f, margin=\"0.18,0.10\", height=0.55];\n", nodeStyle, p.Font, fontName, p.HostBorder, nodePen)
+	fmt.Fprintf(&b, "  edge [color=%q, penwidth=%.1f];\n", p.Link, edgePen)
 	for _, n := range topo.Nodes {
 		fill := p.HostFill
 		shape := ""
