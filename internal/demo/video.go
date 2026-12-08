@@ -36,6 +36,11 @@ func MaxTapeDuration(p Plan) time.Duration {
 			if step.Command == "wait" {
 				total += step.TimeoutDuration()
 			}
+			if step.Command == "sleep" {
+				if d, err := time.ParseDuration(step.Duration); err == nil {
+					total += d
+				}
+			}
 			if step.Command == "input" {
 				total += time.Duration(utf8.RuneCountInString(step.Text)) * 40 * time.Millisecond
 			}

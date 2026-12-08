@@ -82,6 +82,8 @@ type Step struct {
 	Tab       int    `yaml:"tab"`
 	Text      string `yaml:"text"`
 	Timeout   string `yaml:"timeout"`
+	// Duration is the dwell of a `sleep` step, e.g. "4s".
+	Duration string `yaml:"duration"`
 	// Reveal controls whether input is typed on screen: "instant" or "false"
 	// disables the per-character delay; default is visible typing.
 	Reveal string `yaml:"reveal"`
@@ -124,6 +126,7 @@ var allowedCommands = map[string]bool{
 	"input":        true,
 	"session":      true,
 	"wait":         true,
+	"sleep":        true,
 	"clear_screen": true,
 	"capture":      true,
 	"trace":        true,
@@ -225,6 +228,12 @@ func Validate(p Plan) error {
 					if _, err := time.ParseDuration(step.Timeout); err != nil {
 						return fmt.Errorf("scene %s: invalid wait timeout %q", scene.ID, step.Timeout)
 					}
+				}
+			}
+			if step.Command == "sleep" {
+				d, err := time.ParseDuration(step.Duration)
+				if err != nil || d <= 0 {
+					return fmt.Errorf("scene %s: sleep requires a positive duration", scene.ID)
 				}
 			}
 			if step.Command == "tab" && (step.Tab < 1 || step.Tab > 4) {

@@ -92,6 +92,21 @@ func (r *Runner) Run(ctx context.Context) error {
 	for _, scene := range r.Plan.Scenes {
 		timeline.StartScene(scene.ID, scene.Caption, time.Now())
 		for _, step := range scene.Steps {
+			if step.Command == "sleep" {
+				// Lets a demo dwell on a state before the next action, so the
+				// take lines up with the narration instead of front-loading
+				// every keystroke into the first second.
+				d, _ := time.ParseDuration(step.Duration)
+				timer := time.NewTimer(d)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					stopTUI(cmd, client)
+					return ctx.Err()
+				case <-timer.C:
+				}
+				continue
+			}
 			if step.Command == "wait" {
 				if err := client.WaitScreen(step.Text, step.TimeoutDuration()); err != nil {
 					stopTUI(cmd, client)

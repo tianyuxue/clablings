@@ -323,6 +323,14 @@ func MinimapHiddenIntervals(plan Plan, tl *Timeline, crop time.Time) []MinimapIn
 			}
 		}
 	}
+	// A capture left open at the end of the plan still covers the corner;
+	// keep the minimap hidden until the last scene ends.
+	if !open.IsZero() && len(tl.Scenes) > 0 {
+		out = append(out, MinimapInterval{
+			Start: maxDuration(0, open.Sub(crop)),
+			End:   maxDuration(0, tl.Scenes[len(tl.Scenes)-1].End.Sub(crop)),
+		})
+	}
 	return out
 }
 

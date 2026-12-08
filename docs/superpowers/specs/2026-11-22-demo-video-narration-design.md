@@ -134,6 +134,14 @@ video:
 - 事件：`session.opened`、`session.selected`、`session.input`。
 - TUI 退出时显式关闭所有会话，避免遗留 `docker exec` 进程。
 
+`sleep` 是 clablings 侧的定时步骤，不发协议命令；它让动作落在旁白的对应时刻，
+避免所有按键挤在录屏开头：
+
+```yaml
+- command: sleep
+  duration: 6s
+```
+
 clablings 侧的 `wait` 步骤不发协议命令，而是轮询 `screen`：
 
 ```yaml
